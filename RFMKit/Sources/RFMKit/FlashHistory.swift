@@ -162,7 +162,7 @@ public final class FlashHistory: @unchecked Sendable {
             case .rolling: return "rolling"
             case .beforeUpdate(let a, let b): return "before update \(a.isEmpty ? "?" : a)→\(b.isEmpty ? "?" : b)"
             case .beforeDelete(let n): return n.isEmpty ? "before delete" : "before deleting \(n)"
-            case .beforeReset: return "before reset"
+            case .beforeReset: return "before starting fresh"
             case .beforeRestore: return "before restore"
             case .beforeLoadState: return "before load state"
             case .beforeManagerWrite: return "before manager write"

@@ -52,7 +52,7 @@ struct LaunchOptions {
     var cartDemo = false                                // (DEBUG) -cartdemo: two made-up cartridges on the cart page
     var firmwareEdit: String?                           // (DEBUG) -firmwareedit [ask]: the Firmware page in Edit (ask:
                                                         // the first imported row asks "Delete?")
-    var askReset = false                                // (DEBUG) -askreset: the Firmware page asks "Reset firmware?"
+    var askReset = false                                // (DEBUG) -askreset: the Firmware page asks "Start fresh?"
     var openReader = false                              // (DEBUG) -openreader: the screen reader
     var openManager = false                             // (DEBUG) -openmanager: the running firmware's web manager
     var safetyDemo = false                              // (DEBUG) -safetydemo: a few made-up safety copies
@@ -144,7 +144,8 @@ struct MainScreen: View {
     @State private var updateNotice: UpdateNotice?      // the launch notice (a newer build, firmware updates)
     @State private var readerOpen = false              // the manager layer shows the screen reader, not the editor
     @State private var showManager = false             // (section 18 step 5) the firmware's own web manager
-    @State private var askReset = false                 // Reset firmware… asked inline
+    @State private var askReset = false                 // Start fresh… asked inline (the Firmware page)
+    @State private var askFresh = false                 // the same on the States page
     @State private var askRestore: String?              // the safety copy whose row asks "Restore?"
     @State private var source: SoundSource
     @State private var prompter: InstallPrompter
@@ -575,7 +576,7 @@ struct MainScreen: View {
 
     private var dataBackTitle: String { dataBack == nil ? "Controls" : "Firmware" }
 
-    /// the running firmware's data: Save state…, States, Safety copies, Back up everything, Reset firmware…
+    /// the running firmware's data: Save state…, States, Safety copies, Back up everything, Start fresh…
     @ViewBuilder private func dataRows(from: AppSheetPage?) -> some View {
         let none = player.current == nil
         SheetList {
@@ -1018,7 +1019,11 @@ struct MainScreen: View {
                       + "in the AU instrument, and the other way. Loading keeps a safety copy of the current memory first. "
                       + "Each state is also a .rfm1state file in Files › RemoteFM1 › States; Share… sends one.")
             SheetList {
-                SheetRow("Safety copies", value: "\(player.safetyCopies.count)", divider: false) { page = .safetyCopies; saveOpen = false }
+                SheetRow("Safety copies", value: "\(player.safetyCopies.count)") { page = .safetyCopies; saveOpen = false }
+                ResetFirmwareRow(name: c?.name ?? "the firmware", asking: $askFresh, divider: false) {
+                    Task { await player.resetFlash() }
+                }
+                .disabled(c == nil)
             }
             .padding(.top, 12)
             if !player.message.isEmpty { SheetNote(player.message) }
