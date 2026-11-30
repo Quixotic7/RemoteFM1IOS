@@ -184,6 +184,76 @@ final class FirmwareStoreTests: XCTestCase {
         XCTAssertEqual(amb2.license, "MPL-2.0")
     }
 
+    /// the site's Hub id and the manifest's (trimmed live answers, 2026-11-29): one entry, the manifest's id
+    func testOneEntryWhenTheSiteHasAnotherID() throws {
+        let sha = "84d3adee34011ef2dd8228f8ff7a57a54581e696a9b23a8fad15af0ede9b618e"
+        func site(_ items: String...) throws -> FeedSnapshot {
+            try FeedSnapshot.parse(Data("{\"firmwares\":[\(items.joined(separator: ","))]}".utf8), feed: .remotefm1)
+        }
+        func item(_ id: String, _ file: String, _ v: String, _ sha: String) -> String {
+            """
+            {"id":"\(id)","name":"Kris Jangle","version":"\(v)","tag":"Kris Jangle is a Christmas…","license":"MPL-2.0",
+             "repo":"doohinkus/kris-jangle","site":"https://doohinkus.github.io/kris-jangle/",
+             "rfm1":{"file":"fw/rfm1/\(file)","fileName":"\(file)","version":"\(v)","sha256":"\(sha)","size":581991}}
+            """
+        }
+        func release(_ files: (String, String)...) throws -> FeedSnapshot {
+            let a = files.map { #"{"name":"\#($0.0)","size":581991,"digest":"sha256:\#($0.1)","browser_download_url":"https://github.com/x/\#($0.0)"}"# }
+            return try FeedSnapshot.parse(Data("{\"tag_name\":\"current\",\"assets\":[\(a.joined(separator: ","))]}".utf8), feed: .releases)
+        }
+        let cards = try FeedSnapshot.parse(Data("""
+            {"firmwares":{"kris_jangle":{"tag":"Christmas carol game","what":"The card's text.","image":"images/kris_jangle.webp",
+             "editor":"https://example.com/editor","port":"Kris"}}}
+            """.utf8), feed: .fwCatalog)
+        let s = try site(item("krisjangle", "kris_jangle-0.15.rfm1", "0.15", sha))
+        let rel = try release(("kris_jangle-0.15.rfm1", sha))
+
+        // the same file: one entry, both downloads, the card's text, picture, editor and port, the site's other fields
+        let all = FeedSnapshot.merge([s, rel, cards])
+        XCTAssertEqual(all.map(\.id), ["kris_jangle"])
+        let e = try XCTUnwrap(all.first)
+        XCTAssertEqual(e.downloads.map(\.feed), [FirmwareFeed.remotefm1.name, FirmwareFeed.releases.name])
+        XCTAssertEqual(e.name, "Kris Jangle")
+        XCTAssertEqual(e.license, "MPL-2.0")
+        XCTAssertEqual(e.site, "https://doohinkus.github.io/kris-jangle/")
+        XCTAssertEqual([e.summary, e.about, e.editor, e.port],
+                       ["Christmas carol game", "The card's text.", "https://example.com/editor", "Kris"])
+        XCTAssertTrue(e.image.hasSuffix("images/kris_jangle.webp"))
+        XCTAssertEqual(e.state([file("kris_jangle", "0.14")]), .update("0.14"))
+        var native = CoreInfo(id: "kris_jangle")
+        native.version = "0.15"
+        XCTAssertTrue(e.builtIn([native]))
+        let d = FeedSnapshot.details([s, rel, cards])
+        XCTAssertEqual(Array(d.keys), ["kris_jangle"])
+        XCTAssertEqual(d["kris_jangle"]?.license, "MPL-2.0")
+        XCTAssertEqual(d["kris_jangle"]?.port, "Kris")
+        XCTAssertEqual(s.firmware.map(\.id), ["krisjangle"], "the snapshot (the cache) keeps the site's id")
+
+        // either feed newer (an older cached copy, or not deployed yet): the newer file only
+        for (siteV, relV, from) in [("0.15", "0.16", FirmwareFeed.releases), ("0.16", "0.15", .remotefm1)] {
+            let m = FeedSnapshot.merge([try site(item("krisjangle", "kris_jangle-\(siteV).rfm1", siteV, "s\(siteV)")),
+                                        try release(("kris_jangle-\(relV).rfm1", "r\(relV)")), cards])
+            XCTAssertEqual(m.map(\.id), ["kris_jangle"])
+            XCTAssertEqual(m.first?.version, "0.16")
+            XCTAssertEqual(m.first?.downloads.map(\.feed), [from.name])
+            XCTAssertEqual(m.first?.license, "MPL-2.0")
+            XCTAssertEqual(m.first?.summary, "Christmas carol game")
+        }
+        // a feed offline: the same id
+        XCTAssertEqual(FeedSnapshot.merge([s, cards]).map(\.id), ["kris_jangle"])
+        XCTAssertEqual(FeedSnapshot.merge([rel, cards]).map(\.id), ["kris_jangle"])
+        // a file name without the id: the same SHA-256
+        XCTAssertEqual(FeedSnapshot.merge([try site(item("krisjangle", "game.rfm1", "0.15", sha)), rel]).map(\.id), ["kris_jangle"])
+
+        // two firmwares whose ids only look alike stay two, on the site too
+        let two = [try site(item("krisjangle", "krisjangle-0.15.rfm1", "0.15", "aa")), try release(("kris_jangle-0.15.rfm1", sha))]
+        XCTAssertEqual(FeedSnapshot.merge(two).map(\.id).sorted(), ["kris_jangle", "krisjangle"])
+        let both = try site(item("krisjangle", "kris_jangle-0.15.rfm1", "0.15", "aa"),
+                            item("kris_jangle", "kris_jangle-0.15.rfm1", "0.15", sha))
+        XCTAssertEqual(FeedSnapshot.merge([both, rel]).map(\.id).sorted(), ["kris_jangle", "krisjangle"])
+        XCTAssertEqual(FeedSnapshot.details([both]).count, 2)
+    }
+
     func testInstallState() {
         let e = entry("felucca", version: "1.6.2", sha: "new", size: 1, urls: ["https://x/f.rfm1"])
         XCTAssertEqual(e.state([]), .notInstalled)

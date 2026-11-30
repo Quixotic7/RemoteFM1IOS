@@ -312,7 +312,8 @@ App/Info.plist itself (the INFOPLIST_KEY_ build settings didn't reach the merged
 remotefm1.com's `catalog.json` (entries with an `rfm1` object) and the RemoteFM1FW GitHub releases (`<id>-<version>.rfm1`
 assets with their `sha256` digest), merged to one entry per firmware id at its newest version (numeric dot parts, a
 pre-release below its release), each feed's copy kept as an alternative, details from the catalog's entry of the same
-id. `FirmwareStore` fetches them (20 s timeout), keeps each feed's last good list in Caches (shown offline, with its
+id. The id is the manifest's: where the site has the Hub's (krisjangle for kris_jangle), it comes from the release
+file with the same SHA-256, else from the site entry's file name (`manifestIDs`). `FirmwareStore` fetches them (20 s timeout), keeps each feed's last good list in Caches (shown offline, with its
 date), downloads over https only to a temporary file with progress and Cancel, refuses a file whose size or SHA-256
 differs, then hands it to `FirmwareLibrary.importFile`, the path a manual import takes (the loader's check, the App
 Group mirror). An installed firmware (its manifest's id and version) with a newer listed version shows Update;

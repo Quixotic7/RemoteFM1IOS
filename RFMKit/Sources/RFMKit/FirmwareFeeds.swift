@@ -6,6 +6,8 @@
 //                object can be downloaded, its file relative to the catalog's URL) or a GitHub release (the API's
 //                releases/latest: its <id>-<version>.rfm1 assets, with size and sha256 digest). More feeds (a firmware
 //                author's own) are more entries in FirmwareFeed.defaults
+//   the ids      a firmware goes by its manifest's id. The site gives some another one (the Hub's: krisjangle, the
+//                manifest's kris_jangle): FeedSnapshot.manifestIDs takes the id from its file
 //   the merge    one entry per firmware id: its newest version (FirmwareVersion), the downloads of that version from
 //                every feed kept as alternatives; names, authors and descriptions filled in from a site catalog's
 //                entry of the same id
@@ -246,9 +248,33 @@ public struct FeedSnapshot: Codable, Sendable, Equatable {
         self.release = release
     }
 
+    /// the site catalogs' entries under their manifest's id, where the site gives another (the Hub's krisjangle): the
+    /// id of the release file with the same SHA-256, else the one in the entry's own file name (so also with the
+    /// releases offline or at another version). Never by how alike two ids look; an id the site already has for
+    /// another firmware isn't taken. The snapshots (and their cache) keep the site's ids
+    static func manifestIDs(_ snaps: [FeedSnapshot]) -> [FeedSnapshot] {
+        var bySHA: [String: Set<String>] = [:]
+        for s in snaps where s.feed.kind == .github {
+            for e in s.firmware where !e.sha256.isEmpty { bySHA[e.sha256, default: []].insert(e.id) }
+        }
+        return snaps.map { s in
+            guard s.feed.kind == .site else { return s }
+            var s = s
+            for (i, e) in s.firmware.enumerated() {
+                let same = bySHA[e.sha256] ?? []
+                guard !same.contains(e.id), let id = same.count == 1 ? same.first : idAndVersion(e.fileName)?.0,
+                      id != e.id, s.details[id] == nil, !s.firmware.contains(where: { $0.id == id }) else { continue }
+                s.firmware[i].id = id
+                if var d = s.details.removeValue(forKey: e.id) { d.id = id; s.details[id] = d }
+            }
+            return s
+        }
+    }
+
     /// every snapshot's details as one, by id: the first feed's entry, its empty fields filled from the later ones;
     /// RemoteFM1FW's catalog's text and image always (the owner: "Always use the Catalog descriptions and thumbnails")
-    public static func details(_ snaps: [FeedSnapshot]) -> [String: AvailableFirmware] {
+    public static func details(_ feeds: [FeedSnapshot]) -> [String: AvailableFirmware] {
+        let snaps = manifestIDs(feeds)
         var out: [String: AvailableFirmware] = [:]
         for s in snaps {
             for (k, v) in s.details {
@@ -391,7 +417,8 @@ public struct FeedSnapshot: Codable, Sendable, Equatable {
 
     /// every feed's list as one: one entry per id, its newest version; the same version from several feeds keeps
     /// each download (in feed order); details filled in from the site catalogs. Sorted by name
-    public static func merge(_ snaps: [FeedSnapshot]) -> [AvailableFirmware] {
+    public static func merge(_ feeds: [FeedSnapshot]) -> [AvailableFirmware] {
+        let snaps = manifestIDs(feeds)
         let details = Self.details(snaps)
         var out: [String: AvailableFirmware] = [:]
         for s in snaps {
