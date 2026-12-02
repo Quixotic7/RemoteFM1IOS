@@ -1121,7 +1121,7 @@ public final class CorePlayer {
         return current.map { history.list($0.firmwareID) } ?? []
     }
 
-    /// Reset firmware…: a safety copy, then the selected firmware started with a fresh flash (its file removed)
+    /// Start fresh…: a safety copy, then the selected firmware started with a fresh flash (its file removed)
     @discardableResult
     public func resetFlash() async -> FlashHistory.Snapshot? {
         let snap = await safetyCopy(.beforeReset)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
-// PLAN.md section 18 step 1 in the sheet (the app's Firmware page, the AU's): Reset firmware… asked again inline,
-// and the Safety copies list (date, reason) with Restore, asked again inline.
+// PLAN.md section 18 step 1 in the sheet (the app's Firmware and States pages, the AU's): Start fresh… asked again
+// inline, and the Safety copies list (date, reason) with Restore, asked again inline.
 
 #if os(iOS)
 import SwiftUI
@@ -40,7 +40,7 @@ struct SheetAsk: View {
     }
 }
 
-/// "Reset firmware…": a row; tapped, the question in its place
+/// "Start fresh…" (the firmware's memory started over): a row; tapped, the question in its place
 public struct ResetFirmwareRow: View {
     let name: String
     var divider = true
@@ -57,11 +57,11 @@ public struct ResetFirmwareRow: View {
     public var body: some View {
         Group {
             if asking {
-                SheetAsk(question: "Start \(name) with a clean memory? A copy of the current one is kept.",
-                         action: "Reset", cancel: { withAnimation { asking = false } },
+                SheetAsk(question: "Start \(name) fresh, with a clean memory? The current memory is kept in Safety copies first.",
+                         action: "Start fresh", cancel: { withAnimation { asking = false } },
                          confirm: { withAnimation { asking = false }; reset() })
             } else {
-                SheetRow("Reset firmware…", divider: false, chevron: false) { withAnimation { asking = true } }
+                SheetRow("Start fresh…", divider: false, chevron: false) { withAnimation { asking = true } }
             }
         }
         .overlay(alignment: .bottom) { if divider { Palette.sheetLine.frame(height: 1) } }

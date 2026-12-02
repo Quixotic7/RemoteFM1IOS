@@ -449,7 +449,7 @@ public final class RFMAudioUnit: RFMAudioUnitBase, @unchecked Sendable {
         log.info("flash replaced from \(from, privacy: .public)")
     }
 
-    /// Reset firmware…: a safety copy of the instance's flash, then the core booted with a fresh flash (the host's
+    /// Start fresh…: a safety copy of the instance's flash, then the core booted with a fresh flash (the host's
     /// project keeps it at its next save). The copy, or nil when there was no flash to copy
     @discardableResult
     public func resetFlash() -> FlashHistory.Snapshot? {

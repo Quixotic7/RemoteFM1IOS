@@ -65,7 +65,8 @@ struct AUView: View {
 struct AUSheet: View {
     @Bindable var model: AUViewModel
     private let store = ThemeStore.shared
-    @State private var askReset = false         // (section 18) Reset firmware… asked inline
+    @State private var askReset = false         // (section 18) Start fresh… asked inline (the Firmware page)
+    @State private var askFresh = false         // the same on the States page
     @State private var askRestore: String?      // the safety copy whose row asks "Restore?"
     @State private var saveOpen = false         // Save state…: the States page with its field open
     @State private var statesFromMain = false   // the States page goes back to the main sheet
@@ -147,7 +148,7 @@ struct AUSheet: View {
         }
     }
 
-    /// the firmware's data here: Save state…, States & safety copies, Reset firmware… (backups: the app)
+    /// the firmware's data here: Save state…, States & safety copies, Start fresh… (backups: the app)
     @ViewBuilder private func dataRows(fromMain: Bool) -> some View {
         let off = !model.status.core.booted
         SheetList {
@@ -317,6 +318,13 @@ struct AUSheet: View {
             if !model.stateMessage.isEmpty { SheetNote(model.stateMessage, color: .orange) }
             SheetSectionTitle("Safety copies")
             SafetyCopiesList(copies: model.copies, asking: $askRestore) { model.restore($0) }
+            SheetList {
+                ResetFirmwareRow(name: name.isEmpty ? "the firmware" : name, asking: $askFresh, divider: false) {
+                    model.resetFlash()
+                }
+            }
+            .disabled(!model.status.core.booted)
+            .padding(.top, 12)
         }
     }
 

@@ -83,7 +83,7 @@ final class FlashHistoryTests: XCTestCase {
         XCTAssertEqual(h.list("fizz").count, 2)
         // a risky step's copy equal to the newest: that copy relabelled, not kept twice
         let e = h.record(bytes(2), firmwareID: "fizz", version: "1", reason: .beforeReset)
-        XCTAssertEqual(e?.reason, "before reset")
+        XCTAssertEqual(e?.reason, "before starting fresh")
         XCTAssertEqual(h.list("fizz").count, 2)
         XCTAssertEqual(h.list("fizz").first?.kind, .event)
         // 15 more distinct saves 5 min apart, the same day: the last 10 rolling, the event kept
@@ -199,7 +199,7 @@ final class FlashHistoryTests: XCTestCase {
         let current = try Data(contentsOf: url)
         let snap = await p.resetFlash()
         XCTAssertEqual(snap?.sha256, FlashFile.sha256(current))
-        XCTAssertEqual(p.safetyCopies.first?.reason, "before reset")
+        XCTAssertEqual(p.safetyCopies.first?.reason, "before starting fresh")
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: FlashFile.prevURL(url).path))
         XCTAssertTrue(p.status.booted)
@@ -238,7 +238,7 @@ final class FlashHistoryTests: XCTestCase {
         let snap = au.resetFlash()
         XCTAssertNotNil(snap)
         XCTAssertEqual(au.history.list("choralroot").count, 1)
-        XCTAssertEqual(au.history.list("choralroot").first?.reason, "before reset")
+        XCTAssertEqual(au.history.list("choralroot").first?.reason, "before starting fresh")
         XCTAssertEqual(au.status().bootedFrom, "a fresh flash (reset)")
         XCTAssertTrue(au.status().core.booted)
     }
