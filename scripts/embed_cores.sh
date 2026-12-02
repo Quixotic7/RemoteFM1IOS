@@ -129,6 +129,25 @@ for id in $want; do
     done
 done
 
+# an archive (testflight.sh): each embedded slot's dSYM beside the app's, so the archive carries them and the upload
+# sends them (crash reports inside a firmware get its function names; build_cores.sh makes them for the device build)
+if [ "${ACTION:-}" = install ] && [ -n "${DWARF_DSYM_FOLDER_PATH:-}" ]; then
+    mkdir -p "$DWARF_DSYM_FOLDER_PATH"
+    nd=0
+    for id in $want; do
+        from=$(from_dir "$id")
+        for s in $(seq 1 $NSLOTS); do
+            d=$from/FM1Core_${id}_$s.framework.dSYM
+            [ -d "$d" ] || continue
+            to=$DWARF_DSYM_FOLDER_PATH/$(basename "$d")
+            [ -d "$to" ] && find "$to" -depth -delete
+            ditto "$d" "$to"
+            nd=$((nd + 1))
+        done
+    done
+    echo "embed_cores: $nd core dSYMs into $DWARF_DSYM_FOLDER_PATH"
+fi
+
 # what is in the app now: this build's set, nothing else
 have=$(cd "$DST" && ls -d FM1Core_*.framework | sed -E 's/^FM1Core_(.*)_[0-9]+\.framework$/\1/' | sort -u)
 for id in $have; do
