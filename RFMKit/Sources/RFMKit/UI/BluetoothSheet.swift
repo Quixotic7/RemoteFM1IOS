@@ -15,17 +15,33 @@ public struct BluetoothSheet: View {
 }
 
 /// The panel in a navigation controller, for UIKit presentation (the extension presents it this way).
-/// done: a Done button that dismisses it.
+/// done: a Done button that dismisses it, on the left: the right is the panel's own (it sets that item itself).
 @MainActor
 public func bluetoothPanelController(done: Bool) -> UINavigationController {
     let central = BTMIDICentralViewController()
+    BluetoothPanelKeeper.keep(central)
     let nav = UINavigationController(rootViewController: central)
     nav.overrideUserInterfaceStyle = .dark
     if done {
-        central.navigationItem.rightBarButtonItem = UIBarButtonItem(
+        central.navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .done, primaryAction: UIAction { [weak nav] _ in nav?.dismiss(animated: true) })
     }
     return nav
+}
+
+/// The panel queues updates of its buttons on the main queue (updateButtonsToMatchTableState) that don't keep it
+/// alive: closed just before one runs, the update wrote to a freed panel. Builds 29 and 30's AU crashes, all ten
+/// reports in Xcode's Organizer (iOS 27.x, iPad and iPhone): objc_retain_x2 in -[UINavigationItem
+/// setRightBarButtonItem:] from that method. The last few panels are kept here, so a late update finds its panel.
+@MainActor
+enum BluetoothPanelKeeper {
+    static let limit = 4
+    private(set) static var kept: [UIViewController] = []
+
+    static func keep(_ vc: UIViewController) {
+        kept.append(vc)
+        if kept.count > limit { kept.removeFirst(kept.count - limit) }
+    }
 }
 
 /// On the iOS 27.0 simulator UIScreen.main.applicationFrame is (0, nan, w, nan), CABTMIDICentralViewController's own
