@@ -365,7 +365,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/RemoteFM1.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_TEAM = NCX6SLSFQJ;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -376,6 +376,10 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RemoteFM1 connects to an FM-1 over Bluetooth MIDI.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "RemoteFM1 records video with the camera when you turn on Camera in Recording and start a recording.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "RemoteFM1 connects to your Ableton Move over Wi-Fi when you turn on Use my Ableton Move.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RemoteFM1 records your microphone (or audio interface) beside the app's sound when Microphone is on in Recording, and some firmware can take audio in to record or process it. RemoteFM1 asks only when you record with Microphone on or turn a firmware's audio input on.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "RemoteFM1 saves your recordings and screenshots to Photos when you turn on Copy to Photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent;
@@ -386,7 +390,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.quixotic7.remotefm1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -402,7 +406,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/RemoteFM1.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_TEAM = NCX6SLSFQJ;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -413,6 +417,10 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "RemoteFM1 connects to an FM-1 over Bluetooth MIDI.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "RemoteFM1 records video with the camera when you turn on Camera in Recording and start a recording.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "RemoteFM1 connects to your Ableton Move over Wi-Fi when you turn on Use my Ableton Move.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RemoteFM1 records your microphone (or audio interface) beside the app's sound when Microphone is on in Recording, and some firmware can take audio in to record or process it. RemoteFM1 asks only when you record with Microphone on or turn a firmware's audio input on.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "RemoteFM1 saves your recordings and screenshots to Photos when you turn on Copy to Photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent;
@@ -423,7 +431,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.quixotic7.remotefm1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -437,7 +445,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = AU/RemoteFM1AU.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_TEAM = NCX6SLSFQJ;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -449,7 +457,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.quixotic7.remotefm1.au;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -464,7 +472,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = AU/RemoteFM1AU.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEVELOPMENT_TEAM = NCX6SLSFQJ;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -476,7 +484,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.quixotic7.remotefm1.au;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

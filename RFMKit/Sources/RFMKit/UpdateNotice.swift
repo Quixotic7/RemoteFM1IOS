@@ -1,11 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 RemoteFM1 contributors
 // The launch notice (the owner, 2026-11-02: testers kept sending feedback from old builds): at the standalone app's
-// launch, one dismissible message when a newer app build is out (release/ios.json in this repository, read from
-// GitHub; TestFlight tells an app nothing) or RemoteFM1's own firmware here has an update (not the others': too many). Closed, it stays
-// closed until something newer comes out (the dismissed set is remembered).
+// launch, one dismissible message when a newer TestFlight build is out (TestFlight and Xcode copies only:
+// AppDistribution; release/ios.json in this repository, read from GitHub; TestFlight tells an app nothing) or
+// RemoteFM1's own firmware here has an update (not the others': too many). Closed, it stays closed until something
+// newer comes out (the dismissed set is remembered).
 
 import Foundation
+import StoreKit
+
+/// where this copy of the app came from (StoreKit's AppTransaction). The App Store's copies never tell of TestFlight
+/// builds (App Review 2.2: no beta wording in a store app); unknown counts as the App Store
+public enum AppDistribution: Sendable {
+    case appStore, testFlight, developer, unknown
+
+    /// TestFlight, or a build from Xcode: the app-build part of the launch notice is for these
+    public var isBeta: Bool { self == .testFlight || self == .developer }
+
+    public static func current() async -> AppDistribution {
+        #if DEBUG
+        return .developer
+        #else
+        guard let r = try? await AppTransaction.shared else { return .unknown }
+        let t: AppTransaction
+        switch r {
+        case .verified(let v), .unverified(let v, _): t = v
+        }
+        switch t.environment {
+        case .production: return .appStore
+        case .sandbox: return .testFlight
+        case .xcode: return .developer
+        default: return .unknown
+        }
+        #endif
+    }
+}
 
 /// release/ios.json
 public struct LatestBuild: Decodable, Equatable, Sendable {

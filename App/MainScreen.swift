@@ -52,7 +52,7 @@ struct LaunchOptions {
     var cartDemo = false                                // (DEBUG) -cartdemo: two made-up cartridges on the cart page
     var firmwareEdit: String?                           // (DEBUG) -firmwareedit [ask]: the Firmware page in Edit (ask:
                                                         // the first imported row asks "Delete?")
-    var askReset = false                                // (DEBUG) -askreset: the Firmware page asks "Reset firmware?"
+    var askReset = false                                // (DEBUG) -askreset: the Firmware page asks "Start fresh?"
     var openReader = false                              // (DEBUG) -openreader: the screen reader
     var openManager = false                             // (DEBUG) -openmanager: the running firmware's web manager
     var safetyDemo = false                              // (DEBUG) -safetydemo: a few made-up safety copies
@@ -144,7 +144,8 @@ struct MainScreen: View {
     @State private var updateNotice: UpdateNotice?      // the launch notice (a newer build, firmware updates)
     @State private var readerOpen = false              // the manager layer shows the screen reader, not the editor
     @State private var showManager = false             // (section 18 step 5) the firmware's own web manager
-    @State private var askReset = false                 // Reset firmware… asked inline
+    @State private var askReset = false                 // Start fresh… asked inline (the Firmware page)
+    @State private var askFresh = false                 // the same on the States page
     @State private var askRestore: String?              // the safety copy whose row asks "Restore?"
     @State private var source: SoundSource
     @State private var prompter: InstallPrompter
@@ -184,8 +185,7 @@ struct MainScreen: View {
         _feed = State(initialValue: midi.feed)
         _recorder = State(initialValue: Recorder(player: player, feed: midi.feed))
         _prompter = State(initialValue: InstallPrompter(controller: controller, installer: .shared(for: controller)))
-        let saved = UserDefaults.standard.string(forKey: "rfm1.source").flatMap(SoundSource.init(rawValue:))
-        _source = State(initialValue: LaunchOptions().source ?? saved ?? .fm1)
+        _source = State(initialValue: LaunchOptions().source ?? Self.startSource(player))
         if let f = LaunchOptions().peel { ScreenProtector.shared.startFold = f }   // (before the film is first drawn)
     }
 
@@ -575,7 +575,7 @@ struct MainScreen: View {
 
     private var dataBackTitle: String { dataBack == nil ? "Controls" : "Firmware" }
 
-    /// the running firmware's data: Save state…, States, Safety copies, Back up everything, Reset firmware…
+    /// the running firmware's data: Save state…, States, Safety copies, Back up everything, Start fresh…
     @ViewBuilder private func dataRows(from: AppSheetPage?) -> some View {
         let none = player.current == nil
         SheetList {
@@ -684,6 +684,18 @@ struct MainScreen: View {
     }
 
     /// this app's build (CFBundleVersion)
+    /// where the firmware runs at launch: the last choice; with none, My FM-1 for an install that has played before
+    /// (builds up to 30 started there and saved nothing until a change) and This iPhone for a new one, so it plays
+    /// without an FM-1 (App Review has none). Saved, so it stays
+    static func startSource(_ player: CorePlayer, _ d: UserDefaults = .standard) -> SoundSource {
+        if let s = d.string(forKey: "rfm1.source").flatMap(SoundSource.init(rawValue:)) { return s }
+        let played = ((try? FileManager.default.contentsOfDirectory(atPath: player.flashDir.path)) ?? [])
+            .contains { $0.hasSuffix(".bin") }
+        let s: SoundSource = played ? .fm1 : .phone
+        d.set(s.rawValue, forKey: "rfm1.source")
+        return s
+    }
+
     static var appBuild: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
 
     /// the launch notice, once per launch (not for launches with options: the screenshots, the tests; -updatenotice
@@ -691,7 +703,10 @@ struct MainScreen: View {
     private func checkUpdates() async {
         let force = ProcessInfo.processInfo.arguments.contains("-updatenotice")
         guard force || ProcessInfo.processInfo.arguments.dropFirst().allSatisfy({ !$0.hasPrefix("-") }) else { return }
-        async let latest = UpdateNotice.latest()
+        // (a newer TestFlight build: told only in TestFlight and Xcode copies, never the App Store's)
+        let dist = await AppDistribution.current()
+        let beta = force || dist.isBeta
+        async let latest = beta ? UpdateNotice.latest() : nil
         await catalog.refreshIfOlder(than: 86_400)
         // (only RemoteFM1's own firmware: the owner, 2026-11-02; the other firmware's updates stay in Get firmware)
         let ups = catalog.updates(builtIn: builtIn).filter { UpdateNotice.firmwareIDs.contains($0.id) }
@@ -1021,7 +1036,11 @@ struct MainScreen: View {
                       + "in the AU instrument, and the other way. Loading keeps a safety copy of the current memory first. "
                       + "Each state is also a .rfm1state file in Files › RemoteFM1 › States; Share… sends one.")
             SheetList {
-                SheetRow("Safety copies", value: "\(player.safetyCopies.count)", divider: false) { page = .safetyCopies; saveOpen = false }
+                SheetRow("Safety copies", value: "\(player.safetyCopies.count)") { page = .safetyCopies; saveOpen = false }
+                ResetFirmwareRow(name: c?.name ?? "the firmware", asking: $askFresh, divider: false) {
+                    Task { await player.resetFlash() }
+                }
+                .disabled(c == nil)
             }
             .padding(.top, 12)
             if !player.message.isEmpty { SheetNote(player.message) }
@@ -1352,8 +1371,20 @@ struct MainScreen: View {
             SheetNote("Send to another device makes one file with every state, each firmware's current memory and "
                       + "the firmware files they need. AirDrop it or save it to Files, then open it on the other "
                       + "device: everything is added there, and its current memory loads with one tap.")
+            SheetSectionTitle("About RemoteFM1")
+            SheetList {
+                SheetRow("Privacy policy") { UIApplication.shared.open(Self.privacyURL) }
+                SheetRow("Support", divider: false) { UIApplication.shared.open(Self.supportURL) }
+            }
+            SheetNote("RemoteFM1 \(Self.appVersion) (\(Self.appBuild)). It collects nothing about you: no account, no "
+                      + "analytics, no ads.")
         }
     }
+
+    /// (App Review 5.1.1: a privacy policy reachable in the app; the same links go in App Store Connect)
+    static let privacyURL = URL(string: "https://github.com/Quixotic7/RemoteFM1IOS/blob/main/docs/PRIVACY.md")!
+    static let supportURL = URL(string: "https://github.com/Quixotic7/RemoteFM1IOS/issues")!
+    static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     // MARK: files and backups (section 18 step 3)
 

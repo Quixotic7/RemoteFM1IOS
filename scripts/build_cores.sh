@@ -127,14 +127,18 @@ EOF
 build_platform() {
     local p=$1 dir=$B/$1 args=() plat
     case $p in
-        ios) args=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS); plat=iPhoneOS ;;
+        # (-g: the device build's debug info goes into a dSYM per core, below, for crash reports; the slots are stripped)
+        ios) args=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS
+                   -DCMAKE_C_FLAGS=-g -DCMAKE_CXX_FLAGS=-g); plat=iPhoneOS ;;
         sim) args=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS); plat=iPhoneSimulator ;;
         macos) args=(-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MAC); plat=MacOSX ;;
         *) echo "unknown platform $p (ios, sim, macos)"; exit 2 ;;
     esac
     say "cores: $p -> $dir"
     # configured again when the core list changed (RFM_CORES is a cache variable)
-    if [ ! -f "$dir/CMakeCache.txt" ] || ! grep -qxF "RFM_CORES:STRING=$CORES" "$dir/CMakeCache.txt"; then
+    # (and when the device build has no -g yet: builds before 31 had none)
+    if [ ! -f "$dir/CMakeCache.txt" ] || ! grep -qxF "RFM_CORES:STRING=$CORES" "$dir/CMakeCache.txt" \
+        || { [ "$p" = ios ] && ! grep -qxF "CMAKE_C_FLAGS:STRING=-g" "$dir/CMakeCache.txt"; }; then
         "$CMAKE" -S "$SRC" -B "$dir" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DRFM_OWN="$ROOT/cores" -DCR_PYTHON="$PY" \
             -DRFM_CORES="$CORES" "${args[@]}" \
@@ -151,15 +155,29 @@ build_platform() {
         local lib=$dir/lib/libFM1Core_$lid.dylib id=$lid fw=$dir/frameworks
         case $lid in *_store) id=${lid%_store}; fw=$dir/frameworks-store ;; esac   # (a store variant: its core's slots)
         mkdir -p "$fw"
+        # the device build's debug info, before the slots are stripped: one dSYM a core (the slots share its UUID)
+        local dsym=$dir/dsym/libFM1Core_$lid.dylib.dSYM
+        if [ "$p" = ios ] && { [ ! -d "$dsym" ] || [ "$lib" -nt "$dsym" ]; }; then
+            mkdir -p "$dir/dsym"
+            [ -d "$dsym" ] && find "$dsym" -depth -delete
+            dsymutil "$lib" -o "$dsym" >/dev/null || { echo "dsymutil failed for $lid"; exit 1; }
+        fi
         for n in $(seq 1 $NSLOTS); do
             local name=FM1Core_${id}_$n
             local f=$fw/$name.framework
             mkdir -p "$f"
             if [ ! -f "$f/$name" ] || [ "$lib" -nt "$f/$name" ]; then
                 cp "$lib" "$f/$name.tmp"
+                [ "$p" = ios ] && strip -S "$f/$name.tmp"      # (its debug map: the dSYM has the debug info)
                 install_name_tool -id "@rpath/$name.framework/$name" "$f/$name.tmp" 2>/dev/null
                 [ "$p" = macos ] && codesign --force --sign - "$f/$name.tmp" >/dev/null 2>&1
                 mv "$f/$name.tmp" "$f/$name"
+            fi
+            # its dSYM, named for the slot (scripts/embed_cores.sh puts it in an archive's dSYMs)
+            if [ "$p" = ios ] && { [ ! -d "$f.dSYM" ] || [ "$dsym" -nt "$f.dSYM" ]; }; then
+                [ -d "$f.dSYM" ] && find "$f.dSYM" -depth -delete
+                ditto "$dsym" "$f.dSYM"
+                mv "$f.dSYM/Contents/Resources/DWARF/libFM1Core_$lid.dylib" "$f.dSYM/Contents/Resources/DWARF/$name"
             fi
             local pl
             pl=$(plist "$id" "$n" "$ver" "$plat")

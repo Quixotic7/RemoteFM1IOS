@@ -116,7 +116,7 @@ final class StateLibraryTests: XCTestCase {
         let dir = old.appendingPathComponent("felucca")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let d = bytes(9, 128)
-        let s = FlashHistory.Snapshot(id: UUID().uuidString, kind: .event, reason: "before reset", firmwareID: "felucca",
+        let s = FlashHistory.Snapshot(id: UUID().uuidString, kind: .event, reason: "before starting fresh", firmwareID: "felucca",
                                       version: "1.6.1", date: Date(timeIntervalSince1970: 1_800_000_000), size: d.count,
                                       sha256: FlashFile.sha256(d))
         try d.write(to: dir.appendingPathComponent("\(s.id).bin"))
