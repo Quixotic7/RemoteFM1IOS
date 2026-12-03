@@ -78,10 +78,9 @@ Data not collected.
 
 ## Age rating
 
-No objectionable content. One question needs care: unrestricted web access. The firmware editors open a page the
-catalog lists, but the app doesn't stop that page following its own links, so the honest answer is probably "Yes"
-(which makes the rating 17+). To keep 4+, the editor's web view would need to stay on the editor's own site; that's
-a small change I can make.
+17+ (the owner's choice, 2 December 2026). Answer "None" to every content question, and "Yes" to unrestricted
+web access: a firmware's editor is a web page that can follow its own links anywhere. That one answer is what makes
+the rating 17+. The editor's web view stays as it is.
 
 ## App Review notes [4000]
 
