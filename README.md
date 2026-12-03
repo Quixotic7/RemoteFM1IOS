@@ -1,5 +1,8 @@
 # RemoteFM1 for iOS
 
+[RemoteFM1 on the App Store](https://apps.apple.com/app/remotefm1/id6827935496) (iPhone and iPad, free). Beta builds:
+[TestFlight](https://testflight.apple.com/join/e6A47Xap).
+
 An iPhone and iPad host for FM-1 firmware cores, with a real M-VAVE FM-1 running RemoteFM1 firmware 0.2.2 as the
 panel. See [PLAN.md](PLAN.md) for the design and the milestones.
 

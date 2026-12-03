@@ -1373,6 +1373,7 @@ struct MainScreen: View {
                       + "device: everything is added there, and its current memory loads with one tap.")
             SheetSectionTitle("About RemoteFM1")
             SheetList {
+                SheetRow("RemoteFM1 on the App Store") { UIApplication.shared.open(Self.appStoreURL) }
                 SheetRow("Privacy policy") { UIApplication.shared.open(Self.privacyURL) }
                 SheetRow("Support", divider: false) { UIApplication.shared.open(Self.supportURL) }
             }
@@ -1384,6 +1385,8 @@ struct MainScreen: View {
     /// (App Review 5.1.1: a privacy policy reachable in the app; the same links go in App Store Connect)
     static let privacyURL = URL(string: "https://github.com/Quixotic7/RemoteFM1IOS/blob/main/docs/PRIVACY.md")!
     static let supportURL = URL(string: "https://github.com/Quixotic7/RemoteFM1IOS/issues")!
+    /// (the store page: rate it, share it; opens the App Store app)
+    static let appStoreURL = URL(string: "https://apps.apple.com/app/remotefm1/id6827935496")!
     static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     // MARK: files and backups (section 18 step 3)
