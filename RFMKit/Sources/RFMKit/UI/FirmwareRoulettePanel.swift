@@ -16,6 +16,7 @@ public struct FirmwareRoulettePanel: View {
     let progress: FirmwareStore.Progress?
     let play: @MainActor (Item) async -> Bool
     let spinAtStart: Bool
+    let forcePick: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mode = FirmwareRoulette.mode()
@@ -34,15 +35,17 @@ public struct FirmwareRoulettePanel: View {
     static var step: CGFloat { cell + gap }
     static let red = Color(red: 1, green: 0.36, blue: 0.36)
 
-    /// spinAtStart: one spin once it shows (DEBUG screenshots)
+    /// spinAtStart: one spin once it shows; forcePick: the firmware id it lands on (DEBUG screenshots)
     public init(catalog: [Item], downloaded: [Item], current: String?, currentName: String,
-                progress: FirmwareStore.Progress?, spinAtStart: Bool = false, play: @escaping @MainActor (Item) async -> Bool) {
+                progress: FirmwareStore.Progress?, spinAtStart: Bool = false, forcePick: String? = nil,
+                play: @escaping @MainActor (Item) async -> Bool) {
         self.catalog = catalog
         self.downloaded = downloaded
         self.current = current
         self.currentName = currentName
         self.progress = progress
         self.spinAtStart = spinAtStart
+        self.forcePick = forcePick
         self.play = play
     }
 
@@ -191,7 +194,7 @@ public struct FirmwareRoulettePanel: View {
         guard !busy else { return }
         let list = pool
         withAnimation { bad = false }
-        guard let f = FirmwareRoulette.pick(list, current: current, recent: recent) else {
+        guard let f = list.first(where: { $0.id == forcePick }) ?? FirmwareRoulette.pick(list, current: current, recent: recent) else {
             withAnimation { msg = .info(list.isEmpty ? "Nothing to spin." : "Only the one playing is here.") }
             return
         }
