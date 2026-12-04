@@ -68,6 +68,8 @@ public:
     void start(const std::string &host);     // "" : move.local; "address:port" for another port
     void stop();
     Status status() const;
+    // a Move is connected (it shows the FM-1's screen): cheap, any thread (the core's: fb1's 240 x 240 rule)
+    bool connected() const { return connected_.load(std::memory_order_relaxed); }
     bool takeRequest(Request &r);
     // at start (once the store is read): which slots hold a project, and the one to open (blob empty: a new one)
     void projectsInit(uint32_t dirBits, int openSlot, const std::vector<uint8_t> &openBlob);
@@ -129,6 +131,7 @@ private:
     bool inCore_ = false;                   // (sm_ held) the session's call came from coreTick
     MoveTarget *target_ = nullptr;
     std::atomic<uint64_t> lastTickMs_{0};
+    std::atomic<bool> connected_{false};
     std::atomic<uint32_t> seqMidi_{0};      // MIDI messages into the firmware
     uint32_t lastMs_ = 0, lastFrameMs_ = 0, lastLcdWrites_ = ~0u, lastConnects_ = 0;
     uint64_t pendingUs_ = 0;                // device time not yet given to _advance (the lock was busy)

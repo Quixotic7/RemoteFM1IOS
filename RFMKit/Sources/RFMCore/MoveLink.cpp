@@ -232,6 +232,7 @@ void MoveLink::snap()
 {
     std::lock_guard<std::mutex> g(qmu_);
     st_ = *rfm1cs_session_status(s_);
+    connected_.store(st_.state == RFM1CS_CONNECTED, std::memory_order_relaxed);
 }
 
 // ------------------------------------------------------------------ the session's events (sm_ held) ---

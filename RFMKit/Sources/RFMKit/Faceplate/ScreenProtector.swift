@@ -11,7 +11,7 @@
 //   FilmGeometry     the film's outline (the display's rounded square and the strip to the tab) and its fold
 //   ScreenFilm       the film drawn on the Full view, over the faceplate
 //   ProtectedDisplay the faceplate's display with the film, and a double tap that shows the display alone
-//   FullDisplay      the display alone: black, aspect-correct (240 x 240), as large as fits; a double tap or a swipe
+//   FullDisplay      the display alone: black, aspect-correct (240 x 240 or a wide screen's), as large as fits; a double tap or a swipe
 //                    down closes it
 
 import Foundation
@@ -232,30 +232,36 @@ struct FilmLayer: View {
 struct ProtectedDisplay: View {
     let feed: PanelFeed
     let theme: Theme
-    let size: CGFloat
+    let width: CGFloat, height: CGFloat
     let ui: FaceplateUI
 
     var body: some View {
-        DisplayView(screen: feed.screen, theme: theme, size: size)
+        DisplayView(screen: feed.screen, theme: theme, width: width, height: height)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { ui.showDisplay(true) }
             .accessibilityAction(named: "Show the display alone") { ui.showDisplay(true) }
     }
 }
 
-/// the display alone, filling the view: black, square, as large as fits
+/// the display alone, filling the view: black, the screen's own shape, as large as fits
 struct FullDisplay: View {
     let feed: PanelFeed
     let ui: FaceplateUI
     @State private var drag: CGFloat = 0
 
+    /// a picture of aspect a (width / height) as large as fits in `room`
+    static func fit(aspect a: CGFloat, in room: CGSize) -> CGSize {
+        let w = min(room.width, room.height * a)
+        return CGSize(width: w, height: w / a)
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
+            let d = Self.fit(aspect: feed.screen.aspect, in: geo.size)
             ZStack {
                 Color.black
                 FrameImage(screen: feed.screen)
-                    .frame(width: side, height: side)
+                    .frame(width: d.width, height: d.height)
                     .accessibilityLabel("FM-1 display")
             }
             .frame(width: geo.size.width, height: geo.size.height)

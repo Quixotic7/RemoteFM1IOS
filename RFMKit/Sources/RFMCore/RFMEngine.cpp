@@ -793,8 +793,9 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
     {
         if (screenList.empty())
             return;
+        const rfm::MoveLink *mv = move.load(std::memory_order_relaxed);
         const bool mirrored = (link && attached.load(std::memory_order_relaxed) && link->engaged()) ||
-                              move.load(std::memory_order_relaxed) != nullptr;
+                              (mv && mv->connected());
         const uint32_t v = screenWant.load(std::memory_order_relaxed);
         rfm::ScreenSize want{(uint16_t)(v >> 16), (uint16_t)(v & 0xFFFF)};
         if (mirrored || std::find(screenList.begin(), screenList.end(), want) == screenList.end())
@@ -868,7 +869,7 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             const uint16_t *lcd = h->lcd;
             uint32_t lw = h->lcd_writes;
             rfm::FbFrame fb;                             // (fb1: a wide frame, scaled into 240 x 240 on black)
-            if (!screenList.empty() && core->fb_read(&fb) && fb.wide && fb.px) {
+            if (!screenList.empty() && mv->connected() && core->fb_read(&fb) && fb.wide && fb.px) {
                 if (fb.writes != squareFrom) {
                     squareFrom = fb.writes;
                     rfm::squareFrame(fb.px, fb.w, fb.h, fb.stride, square);

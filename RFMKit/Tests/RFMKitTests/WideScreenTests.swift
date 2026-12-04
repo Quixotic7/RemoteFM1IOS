@@ -171,3 +171,82 @@ final class WideScreenTests: XCTestCase {
         XCTAssertTrue(until(2) { self.shot(e).w == 480 }, "detached: the host's size")
     }
 }
+
+/// the faceplate's wide layouts (FaceplateLayout, the approved "Fantasy CFW screens" boards) and the size picking
+final class WideLayoutTests: XCTestCase {
+    typealias L = FaceplateLayout
+    let aspects: [CGFloat] = [480.0 / 272, 400.0 / 240, 320.0 / 240, 480.0 / 320]
+
+    func testTheBezelKeepsTheScreensShape() {
+        for a in aspects {
+            let d = L.bezel(aspect: a, maxW: 358, maxH: 226)
+            XCTAssertLessThanOrEqual(d.width, 358)
+            XCTAssertLessThanOrEqual(d.height, 226)
+            let p = L.bezelPad(d.width, d.height)
+            XCTAssertEqual((d.width - 2 * p) / (d.height - 2 * p), a, accuracy: 0.03, "aspect \(a)")
+        }
+    }
+
+    func testSquareIsTodaysLayout() {
+        for k in L.Kind.allCases {
+            let a = L.full(k), b = L.full(k, aspect: 1)
+            XCTAssertEqual(a.display, b.display)
+            XCTAssertEqual(a.displaySize, b.displaySize)
+            XCTAssertNil(b.displayHeight)
+            XCTAssertEqual(b.buttons.cols, 6)
+        }
+    }
+
+    /// nothing runs into the display or off the reference frame
+    func testTheWideLayoutsFit() {
+        for k in L.Kind.allCases {
+            for a in aspects {
+                let f = L.full(k, aspect: a)
+                let d = CGRect(x: f.display.x, y: f.display.y, width: f.displaySize, height: f.displayHeight ?? 0)
+                XCTAssertGreaterThan(d.width / d.height, 1.2, "\(k) \(a)")
+                XCTAssertLessThanOrEqual(d.maxX, k.ref.width, "\(k) \(a)")
+                let bw = CGRect(x: f.buttons.x, y: f.buttons.y, width: f.buttons.size.width, height: f.buttons.size.height)
+                XCTAssertFalse(bw.intersects(d), "\(k) \(a): the buttons")
+                XCTAssertLessThanOrEqual(bw.maxX, k.ref.width + 1, "\(k) \(a): the buttons' right")
+                XCTAssertFalse(f.keybed.intersects(d), "\(k) \(a): the keybed")
+                XCTAssertLessThanOrEqual(f.keybed.maxY, k.ref.height, "\(k) \(a): the keybed's bottom")
+                if !k.landscape {
+                    XCTAssertGreaterThan(f.main.y, d.maxY, "\(k) \(a): MAIN below the display")
+                    XCTAssertGreaterThanOrEqual(f.keybed.height, 120, "\(k) \(a): room for the keys")
+                } else if case .row(let x, _, let w, _, _) = f.kn {
+                    XCTAssertGreaterThan(x, d.maxX, "\(k) \(a): KN beside the display")
+                    XCTAssertGreaterThan(w, 200, "\(k) \(a): KN's room")
+                }
+            }
+        }
+        XCTAssertEqual(L.full(.padPortrait, aspect: 480.0 / 272).buttons.cols, 3)
+        XCTAssertEqual(L.full(.phonePortrait, aspect: 480.0 / 272).buttons.cols, 6)
+    }
+
+    func testTheControlsDisplayStaysInItsPlace() {
+        for landscape in [false, true] {
+            let sq = L.controls(landscape: landscape), w = L.controls(landscape: landscape, aspect: 480.0 / 272)
+            XCTAssertEqual(w.displaySize, sq.displaySize, accuracy: 1)
+            XCTAssertLessThan(w.displayHeight ?? 999, sq.displaySize)
+            XCTAssertGreaterThanOrEqual(w.display.y, sq.display.y)
+        }
+    }
+
+    /// the first size the display shows with a device pixel or more per firmware pixel
+    func testPicking() {
+        let sizes = [CGSize(width: 480, height: 272), CGSize(width: 400, height: 240), CGSize(width: 320, height: 240),
+                     CGSize(width: 240, height: 240)]
+        let phone: (CGSize) -> CGSize = { z in
+            L.full(.phonePortrait, aspect: z.width / z.height).displayRect(L.Mapper(ref: L.Kind.phonePortrait.ref,
+                                                                                    size: CGSize(width: 390, height: 844))).size
+        }
+        XCTAssertEqual(L.pickScreen(sizes, pixelsPerPoint: 3, display: phone), sizes[0])
+        // (at 1.2 pixels a point: 480 x 272's 338 points inside are 405 pixels, too few; 400 x 240's are enough)
+        XCTAssertEqual(L.pickScreen(sizes, pixelsPerPoint: 1.2, display: phone), sizes[1])
+        XCTAssertEqual(L.pickScreen(sizes, pixelsPerPoint: 0.5, display: phone), sizes[3], "none: 240 x 240")
+        XCTAssertEqual(L.pickScreen([], pixelsPerPoint: 3, display: phone), CGSize(width: 240, height: 240))
+        // a list with 240 x 240 first: that, at any size
+        XCTAssertEqual(L.pickScreen([sizes[3], sizes[0]], pixelsPerPoint: 3, display: phone), sizes[3])
+    }
+}
+
