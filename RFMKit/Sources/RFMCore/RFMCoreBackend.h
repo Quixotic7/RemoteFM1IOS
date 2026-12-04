@@ -143,6 +143,25 @@ struct AudioIn {
     }
 };
 
+// (fb1: remotefm1format docs/CAPABILITIES.md "Wide screens") a screen size, and the limits a firmware's sizes keep to
+struct ScreenSize {
+    uint16_t w = 240, h = 240;
+    bool operator==(const ScreenSize &o) const { return w == o.w && h == o.h; }
+};
+constexpr ScreenSize kSquare{240, 240};
+constexpr uint32_t kScreenMaxW = 480, kScreenMaxH = 320;
+inline bool screenAllowed(ScreenSize z)
+{
+    return z.w >= 240 && z.w <= kScreenMaxW && z.h >= 240 && z.h <= kScreenMaxH && z.h <= z.w;
+}
+// the firmware's record (rfm1_fb1_t) as read: wide set, px points at h rows of `stride` big-endian RGB565 pixels in
+// the firmware's memory (valid until its next call); wide clear, the screen is the panel's lcd
+struct FbFrame {
+    uint32_t maxW = 0, maxH = 0, w = 240, h = 240, stride = 240, writes = 0;
+    bool wide = false;
+    const uint16_t *px = nullptr;
+};
+
 class CoreBackend {
 public:
     virtual ~CoreBackend() = default;
@@ -188,6 +207,13 @@ public:
     virtual int flash_sync() = 0;                                            // 1: current (also: no flash)
     virtual uint32_t param_epoch() { return 0; }
     virtual int32_t knob_target(int /*role*/) { return -1; }
+
+    // ---- fb1, wide screens: the sizes the firmware draws, best first, 240 x 240 among them; empty: no fb1 (any
+    // thread). fb_read and fb_resize: the clock's thread, between entry points. fb_read: a fresh rfm1_fb() and its
+    // record (false: none); fb_resize: true when the firmware took the size
+    virtual std::vector<ScreenSize> screens() const { return {}; }
+    virtual bool fb_read(FbFrame * /*out*/) { return false; }
+    virtual bool fb_resize(uint32_t /*w*/, uint32_t /*h*/) { return false; }
 
     // ---- the Tier 2 parameter map (the clock's thread; a Wasm core: none in .rfm1 version 1, nor knob_target or
     // param_epoch: its knobs are relative host parameters and its Tier 2 slots unused)
