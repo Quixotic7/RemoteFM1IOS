@@ -919,19 +919,21 @@ struct MainScreen: View {
                                 scrollID: "search")
                 .padding(.top, 12)
                 .id("search")
-            if searching && shown.isEmpty || searching && hideBuiltIn && imported.isEmpty {
+            let noMatch = searching && (builtIn.isEmpty && imported.isEmpty)
+            // (while a search finds something, Get firmware and an empty Built in step aside: the results come first)
+            let showGetMore = !searching || noMatch
+            if noMatch {
                 SheetNote("No firmware matches \u{201C}\(firmwareQuery.trimmingCharacters(in: .whitespaces))\u{201D}. Get firmware has more.")
             }
             let getMore = GetMoreButton(count: catalog.list(builtIn: self.builtIn).filter {
                 if case .notInstalled = catalog.state($0) { true } else { false }
             }.count, updates: updates) { page = .getFirmware }
-            if !hideBuiltIn {
+            if !hideBuiltIn && !(searching && builtIn.isEmpty) {
                 SheetSectionTitle("Built in", top: 14)
-                if searching && builtIn.isEmpty && !shown.isEmpty {
-                    SheetNote("None built in.")
-                }
                 FirmwareTileGrid(cores: builtIn, selected: player.selected) { player.select($0) }
                     .id("builtin")
+            }
+            if !hideBuiltIn && showGetMore {
                 getMore
                     .padding(.top, 14)
                     .id("getmore")
@@ -991,7 +993,7 @@ struct MainScreen: View {
                     SheetRow("Add firmware file…", divider: false) { showImporter = true }
                 }
             }
-            if hideBuiltIn {                            // (built in hidden: Get firmware after the imported ones)
+            if hideBuiltIn && showGetMore {             // (built in hidden: Get firmware after the imported ones)
                 getMore.padding(.top, 14).id("getmore")
             }
             // (each update keeps the version before it, so a firmware's way back: these pile up)
