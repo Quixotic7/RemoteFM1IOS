@@ -136,6 +136,8 @@ struct MainScreen: View {
     @State private var modeSource: String?              // the mapping the Knob mode page shows
     @State private var midiScroll: String?              // where the MIDI & audio page opens (back from Knob mode)
     @AppStorage("firmware.sort") private var firmwareSort = FirmwareListing.Sort.name
+    /// the Firmware page's search box (by name; not kept between launches)
+    @State private var firmwareQuery = ""
     @AppStorage("rfm1.perfWarnings") private var perfWarnings = true   // the CPU banner over the faceplate
     @State private var sidebarOpen = false              // the firmware sidebar (a swipe in from the left edge)
     @State private var editingFirmware = false          // the Firmware page's Edit: a delete control per imported row
@@ -849,8 +851,11 @@ struct MainScreen: View {
     }
 
     private var firmwarePage: some View {
-        let shown = FirmwareListing.sorted(FirmwareListing.visible(player.cores, selected: player.selected, added: addedDates),
-                                           by: firmwareSort, updated: catalog.updated)
+        let shown = FirmwareListing.matching(
+            FirmwareListing.sorted(FirmwareListing.visible(player.cores, selected: player.selected, added: addedDates),
+                                   by: firmwareSort, updated: catalog.updated),
+            query: firmwareQuery)
+        let searching = !firmwareQuery.trimmingCharacters(in: .whitespaces).isEmpty
         let builtIn = shown.filter { !$0.imported }
         let imported = shown.filter(\.imported)
         let broken = library.files.filter { $0.error != nil }
@@ -889,9 +894,17 @@ struct MainScreen: View {
             }
             dataRows(from: .firmware).padding(.top, 12)
                 .id("reset")
-            SheetSectionTitle("Sort")
+            FirmwareSearchField(text: $firmwareQuery)
+                .padding(.top, 18)
+                .id("search")
+            SheetSectionTitle("Sort", top: 14)
             ChipPicker(FirmwareListing.Sort.allCases.map { ($0, $0.title) }, selected: $firmwareSort)
             SheetSectionTitle("Built in", top: 14)
+            if searching && shown.isEmpty {
+                SheetNote("No firmware matches \u{201C}\(firmwareQuery.trimmingCharacters(in: .whitespaces))\u{201D}. Get firmware has more.")
+            } else if searching && builtIn.isEmpty {
+                SheetNote("None built in.")
+            }
             FirmwareTileGrid(cores: builtIn, selected: player.selected) { player.select($0) }
                 .id("builtin")
             GetMoreButton(count: catalog.list(builtIn: self.builtIn).filter {

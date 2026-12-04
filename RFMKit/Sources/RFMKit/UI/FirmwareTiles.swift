@@ -294,6 +294,47 @@ public struct ChipPicker<T: Hashable>: View {
     }
 }
 
+/// the Firmware page's search box (above its sort chips): a capsule like the chips, a magnifying glass, the text,
+/// and a clear button while it holds any
+public struct FirmwareSearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    public init(text: Binding<String>) { _text = text }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Palette.sheetMuted)
+                .accessibilityHidden(true)
+            TextField("", text: $text, prompt: Text("Search firmware").foregroundColor(Palette.sheetMuted))
+                .font(RFMFonts.ui(15, 600)).foregroundStyle(Palette.sheetText)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+                .accessibilityLabel("Search firmware by name")
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 16))
+                        .foregroundStyle(Palette.sheetMuted)
+                        .frame(width: 32, height: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, text.isEmpty ? 12 : 2)
+        .frame(height: 38)
+        .background(Capsule().fill(Palette.sheetSurface))
+        .overlay(Capsule().strokeBorder(focused ? Palette.sheetAccent : Palette.sheetBorder, lineWidth: 1))
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+    }
+}
+
 /// the firmware sidebar (the owner, 2026-11-01): a swipe in from the left edge shows one column of firmware; a tap
 /// switches to it and closes the sidebar. It stays in the view tree while closed (moved off screen), so it opens
 /// where it was scrolled to

@@ -36,6 +36,24 @@ final class FirmwareListingTests: XCTestCase {
         XCTAssertEqual(FirmwareListing.visible([r2, r1], selected: "", added: added).map(\.id), ["rfm1:rb-new"])
     }
 
+    func testSearchByName() {
+        var loom = core("rfm1:aa11", "loom8", "1.0", wasm: true); loom.name = "LOOM-8"
+        var saadet = core("saadet", "saadet", "1.2", wasm: false); saadet.name = "Saadet"; saadet.family = "drums"
+        var cafe = core("rfm1:bb22", "cafe", "0.3", wasm: true); cafe.name = "Café Organ"
+        let cores = [loom, saadet, cafe]
+        func ids(_ q: String) -> [String] { FirmwareListing.matching(cores, query: q).map(\.id) }
+        XCTAssertEqual(ids(""), ["rfm1:aa11", "saadet", "rfm1:bb22"], "an empty query keeps them all")
+        XCTAssertEqual(ids("   "), ["rfm1:aa11", "saadet", "rfm1:bb22"])
+        XCTAssertEqual(ids("saa"), ["saadet"], "part of a name, case ignored")
+        XCTAssertEqual(ids("loom 8"), ["rfm1:aa11"], "words in any order, dashes ignored")
+        XCTAssertEqual(ids("8 loom"), ["rfm1:aa11"])
+        XCTAssertEqual(ids("cafe"), ["rfm1:bb22"], "accents ignored")
+        XCTAssertEqual(ids("organ cafe"), ["rfm1:bb22"])
+        XCTAssertEqual(ids("drums"), ["saadet"], "the family")
+        XCTAssertEqual(ids("aa11"), [], "not an import's hash id")
+        XCTAssertEqual(ids("loom drums"), [], "every word must match")
+    }
+
     func testSorting() {
         let d = UserDefaults(suiteName: "listing-\(UUID().uuidString)")!
         let cores = [core("a", "a", "1", wasm: false), core("b", "b", "1", wasm: false), core("c", "c", "1", wasm: false)]

@@ -47,6 +47,17 @@ public enum FirmwareListing {
         return cores.filter { !hide.contains($0.id) || $0.id == selected }
     }
 
+    /// the cores whose name, firmware id or family holds every word of the query (case and accents ignored, in any
+    /// order: "loom 8" finds LOOM-8); an empty query keeps them all. The Firmware page's search box.
+    public static func matching(_ cores: [CoreInfo], query: String) -> [CoreInfo] {
+        let words = query.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" }).map(String.init)
+        if words.isEmpty { return cores }
+        return cores.filter { c in
+            let text = "\(c.name) \(c.coreID) \(c.family)"   // coreID, not firmwareID: an import's id is a hash
+            return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
     /// a firmware selected now (recently used)
     public static func used(_ c: CoreInfo, at: Date = Date(), defaults: UserDefaults = .standard) {
         var d = defaults.dictionary(forKey: usedKey) as? [String: Double] ?? [:]
