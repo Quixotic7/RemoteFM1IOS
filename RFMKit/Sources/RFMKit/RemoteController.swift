@@ -391,9 +391,10 @@ public final class RemoteController {
         withUnsafeBytes(of: t) { raw in String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self) }
     }
 
-    nonisolated static func image(_ rgba: [UInt8]) -> CGImage? {
-        let w = Int(RFMC_W), h = Int(RFMC_H)
-        guard let provider = CGDataProvider(data: Data(rgba) as CFData) else { return nil }
+    nonisolated static func image(_ rgba: [UInt8], width: Int = Int(RFMC_W), height: Int = Int(RFMC_H)) -> CGImage? {
+        let w = width, h = height
+        guard w > 0, h > 0, rgba.count >= w * h * 4,
+              let provider = CGDataProvider(data: Data(rgba.prefix(w * h * 4)) as CFData) else { return nil }
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
                        space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),

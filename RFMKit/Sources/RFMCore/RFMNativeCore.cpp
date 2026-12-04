@@ -253,6 +253,9 @@ public:
     int flash_sync() override { return in_->flash_sync(); }
     uint32_t param_epoch() override { return in_->param_epoch(); }
     int32_t knob_target(int r) override { return in_->knob_target(r); }
+    std::vector<ScreenSize> screens() const override { return in_->screens(); }
+    bool fb_read(FbFrame *o) override { return in_->fb_read(o); }
+    bool fb_resize(uint32_t w, uint32_t h) override { return in_->fb_resize(w, h); }
     uint32_t param_count() const override { return in_->param_count(); }
     const CoreParam *param(uint32_t i) const override { return in_->param(i); }
     bool param_get(uint32_t i, int32_t *v) override { return in_->param_get(i, v); }

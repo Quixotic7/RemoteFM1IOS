@@ -129,7 +129,8 @@ rfm_event_t panelEvent(uint8_t type, uint8_t index, int value)
 }
 
 struct Preview {
-    uint16_t lcd[FM1P_LCD_W * FM1P_LCD_H];
+    uint16_t lcd[rfm::kScreenMaxW * rfm::kScreenMaxH];   // w x h, rows packed (fb1: a wide screen; else 240 x 240)
+    uint32_t w = FM1P_LCD_W, h = FM1P_LCD_H;
     rfm_leds_t leds;
     uint32_t seq = 0, devMs = 0;
 };
@@ -172,6 +173,16 @@ void putErr(char *err, uint32_t n, const std::string &s)
 struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
     rfmc_t *owner = nullptr;            // the link's handle (NULL: headless)
     RemoteLink *link = nullptr;
+    // (fb1, wide screens) the size the host asks for (w << 16 | h), the firmware's sizes (the clock's copy, made at
+    // boot), the size it has now, one it refused (not asked again until the host asks for another); the square copy
+    // of a wide frame for the FM-1 and the Move, and its number
+    std::atomic<uint32_t> screenWant{240u << 16 | 240u};
+    std::vector<rfm::ScreenSize> screenList;
+    rfm::ScreenSize screenHave = rfm::kSquare, screenRefused{0, 0};
+    uint16_t square[FM1P_LCD_W * FM1P_LCD_H] = {};
+    uint32_t squareWrites = 0, squareFrom = ~0u;
+    bool lastWide = false;
+    uint32_t lastW = FM1P_LCD_W, lastH = FM1P_LCD_H;
     std::atomic<rfm::MoveLink *> move{nullptr};  // (rfme_attach_move) the Ableton Move: its core on this core thread
 
     // the core (the control thread changes these only with the clock stopped)
@@ -729,10 +740,17 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             return;
         rfm_leds_t l;
         remoteLeds(h, l);
-        const uint32_t writes = h->lcd_writes;
-        if (linkDue && (linkFull || writes != lastLinkWrites || !rfm_leds_equal(&l, &lastLinkLeds))) {
+        // (fb1) a wide screen: its pixels and writes in place of the panel's lcd
+        rfm::FbFrame fb;
+        const bool wide = !screenList.empty() && core->fb_read(&fb) && fb.wide && fb.px;
+        const uint32_t writes = wide ? fb.writes : h->lcd_writes;
+        const bool shape = wide != lastWide || (wide && (fb.w != lastW || fb.h != lastH));
+        if (linkDue && (linkFull || shape || writes != lastLinkWrites || !rfm_leds_equal(&l, &lastLinkLeds))) {
             RemoteSnapshot &s = link->back();
-            std::memcpy(s.lcd, h->lcd, sizeof s.lcd);
+            if (wide)                                       // (the unit's screen is 240 x 240: scaled, on black)
+                rfm::squareFrame(fb.px, fb.w, fb.h, fb.stride, s.lcd);
+            else
+                std::memcpy(s.lcd, h->lcd, sizeof s.lcd);
             s.leds = l;
             s.seq = ++linkPubs;
             link->publish();
@@ -741,9 +759,18 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             lastLinkWrites = writes;
             lastLinkLeds = l;
         }
-        if (viewDue && (!pubValid || writes != lastWrites || !rfm_leds_equal(&l, &lastLeds))) {
+        if (viewDue && (!pubValid || shape || writes != lastWrites || !rfm_leds_equal(&l, &lastLeds))) {
             Preview &p = preview.back();
-            std::memcpy(p.lcd, h->lcd, sizeof p.lcd);
+            if (wide) {
+                p.w = fb.w;
+                p.h = fb.h;
+                for (uint32_t y = 0; y < fb.h; y++)
+                    std::memcpy(p.lcd + (size_t)y * fb.w, fb.px + (size_t)y * fb.stride, (size_t)fb.w * 2);
+            } else {
+                p.w = FM1P_LCD_W;
+                p.h = FM1P_LCD_H;
+                std::memcpy(p.lcd, h->lcd, (size_t)FM1P_LCD_W * FM1P_LCD_H * 2);
+            }
             p.leds = l;
             p.seq = ++pubSeq;
             p.devMs = ms;
@@ -751,9 +778,35 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             lastPub = ms;
             lastWrites = writes;
             lastLeds = l;
+            lastWide = wide;
+            lastW = fb.w;
+            lastH = fb.h;
             pubValid = true;
             snapshots.fetch_add(1, std::memory_order_relaxed);
             lcdWrites.store(writes, std::memory_order_relaxed);
+        }
+    }
+
+    // (fb1, the clock's thread, between calls) the size the firmware should draw: the host's, or 240 x 240 while the
+    // screen goes to the user's FM-1 or a Move (they show 240 x 240); a size not in the list: 240 x 240
+    void applyScreen()
+    {
+        if (screenList.empty())
+            return;
+        const rfm::MoveLink *mv = move.load(std::memory_order_relaxed);
+        const bool mirrored = (link && attached.load(std::memory_order_relaxed) && link->engaged()) ||
+                              (mv && mv->connected());
+        const uint32_t v = screenWant.load(std::memory_order_relaxed);
+        rfm::ScreenSize want{(uint16_t)(v >> 16), (uint16_t)(v & 0xFFFF)};
+        if (mirrored || std::find(screenList.begin(), screenList.end(), want) == screenList.end())
+            want = rfm::kSquare;
+        if (want == screenHave || want == screenRefused)
+            return;
+        if (core->fb_resize(want.w, want.h)) {
+            screenHave = want;
+            screenRefused = {0, 0};
+        } else {
+            screenRefused = want;
         }
     }
 
@@ -803,6 +856,7 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
         }
         while (in.pop(ev))
             apply(ev);
+        applyScreen();
         // the Ableton Move (MoveLink.h): its input, its sequencer by this clock (notes into the firmware now), the
         // FM-1's LEDs and screen back to it
         rfm::MoveLink *mv = move.load(std::memory_order_acquire);
@@ -812,7 +866,21 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             for (int c = 0; c < 11; c++)
                 for (int l = 0; l < 4; l++)
                     lv[c * 4 + l] = h->led[c][l];
-            mv->coreTick(ms, *this, lv, h->led_play_green, h->master, h->lcd, h->lcd_writes);
+            const uint16_t *lcd = h->lcd;
+            uint32_t lw = h->lcd_writes;
+            rfm::FbFrame fb;                             // (fb1: a wide frame, scaled into 240 x 240 on black)
+            if (!screenList.empty() && mv->connected() && core->fb_read(&fb) && fb.wide && fb.px) {
+                if (fb.writes != squareFrom) {
+                    squareFrom = fb.writes;
+                    rfm::squareFrame(fb.px, fb.w, fb.h, fb.stride, square);
+                    squareWrites++;
+                }
+                lcd = square;
+                lw = squareWrites | 0x80000000u;
+            } else {
+                squareFrom = ~0u;
+            }
+            mv->coreTick(ms, *this, lv, h->led_play_green, h->master, lcd, lw);
         }
         syncMap();                                       // (M8: a new map lets go of what the old one held)
         devMs.store(ms, std::memory_order_relaxed);
@@ -1356,6 +1424,13 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
         savedDirty = dev->flash_dirty();
         halted.store(false);
         haltCode.store(0);
+        screenList = core->screens();                    // (fb1: after init; the firmware boots at 240 x 240)
+        screenHave = rfm::kSquare;
+        screenRefused = {0, 0};
+        lastWide = false;
+        lastW = FM1P_LCD_W;
+        lastH = FM1P_LCD_H;
+        squareFrom = ~0u;
         dev->set_between([this](uint32_t ms, bool frame) { between(ms, frame); });
         booted = true;
         hpReset(true);                                  // (the new map bound; host writes dropped for a while)
@@ -1866,8 +1941,48 @@ uint32_t rfme_preview(rfme_t *e, uint32_t have, uint8_t *rgba)
         e->viewSeq = p->seq;
     if (!e->viewSeq || e->viewSeq == have || !rgba)
         return e->viewSeq;
-    rfm::lcdToRGBA(e->preview.front()->lcd, rgba, FM1P_LCD_W * FM1P_LCD_H);
+    const Preview *p = e->preview.front();
+    if (p->w == FM1P_LCD_W && p->h == FM1P_LCD_H) {
+        rfm::lcdToRGBA(p->lcd, rgba, FM1P_LCD_W * FM1P_LCD_H);
+    } else {                                            // (fb1: a wide screen, scaled into 240 x 240 on black)
+        uint16_t sq[FM1P_LCD_W * FM1P_LCD_H];
+        rfm::squareFrame(p->lcd, p->w, p->h, p->w, sq);
+        rfm::lcdToRGBA(sq, rgba, FM1P_LCD_W * FM1P_LCD_H);
+    }
     return e->viewSeq;
+}
+
+uint32_t rfme_preview_screen(rfme_t *e, uint32_t have, uint8_t *rgba, uint32_t cap, uint32_t *w, uint32_t *h)
+{
+    if (const Preview *p = e->preview.take())
+        e->viewSeq = p->seq;
+    const Preview *p = e->viewSeq ? e->preview.front() : nullptr;
+    if (w)
+        *w = p ? p->w : FM1P_LCD_W;
+    if (h)
+        *h = p ? p->h : FM1P_LCD_H;
+    if (!p || e->viewSeq == have || !rgba || cap < p->w * p->h)
+        return e->viewSeq;
+    rfm::lcdToRGBA(p->lcd, rgba, p->w * p->h);
+    return e->viewSeq;
+}
+
+uint32_t rfme_screens(rfme_t *e, uint16_t *wh, uint32_t max)
+{
+    std::lock_guard<std::mutex> g(e->hpViewLock);       // (guards `core` against an unload)
+    if (!e->core)
+        return 0;
+    const std::vector<rfm::ScreenSize> v = e->core->screens();
+    for (uint32_t i = 0; i < max && i < v.size() && wh; i++) {
+        wh[2 * i] = v[i].w;
+        wh[2 * i + 1] = v[i].h;
+    }
+    return (uint32_t)v.size();
+}
+
+void rfme_screen_want(rfme_t *e, uint32_t w, uint32_t h)
+{
+    e->screenWant.store((w & 0xFFFF) << 16 | (h & 0xFFFF), std::memory_order_relaxed);
 }
 
 uint32_t rfme_button_names_gen(rfme_t *e) { return e->namesGen.load(); }

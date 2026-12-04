@@ -304,6 +304,7 @@ enum {
     F_FLASH_SYNC, F_STATS, F_UI_INFO,
     F_AUDIO_IN, F_AUDIO_IN_INFO,                        // (optional: ain1, live audio input)
     F_AUDIO_OUT, F_AUDIO_OUT_INFO,                      // (optional: aout1, more output channels)
+    F_FB, F_FB_RESIZE,                                  // (optional: fb1, wide screens)
     F_N
 };
 const struct {
@@ -318,9 +319,14 @@ const struct {
     {"rfm1_flash_sync", 0, 1}, {"rfm1_stats", 2, 0},         {"rfm1_ui_info", 2, 0},
     {"rfm1_audio_in", 2, 0},   {"rfm1_audio_in_info", 2, 0},
     {"rfm1_audio_out", 2, 0},  {"rfm1_audio_out_info", 0, 1},
+    {"rfm1_fb", 0, 1},         {"rfm1_fb_resize", 2, 1},
 };
-// (ain1's and aout1's: only a cart that has them; with another signature: as if absent)
-bool extraExport(int f) { return f == F_AUDIO_IN || f == F_AUDIO_IN_INFO || f == F_AUDIO_OUT || f == F_AUDIO_OUT_INFO; }
+// (ain1's, aout1's and fb1's: only a cart that has them; with another signature: as if absent)
+bool extraExport(int f)
+{
+    return f == F_AUDIO_IN || f == F_AUDIO_IN_INFO || f == F_AUDIO_OUT || f == F_AUDIO_OUT_INFO || f == F_FB ||
+           f == F_FB_RESIZE;
+}
 bool optionalExport(int f) { return f == F_INITIALIZE || extraExport(f); }
 
 std::string base(const std::string &path)
@@ -400,6 +406,9 @@ struct WasmFile {
     bool isVirtual = false, fs = false;
     std::vector<std::string> needs, wants;
     int ain = 0;                                // "ain1": 1 in "wants", 2 in "needs"
+    // (fb1) the manifest's "screens", best first, the ones within the limits (remotefm1format CAPABILITIES.md
+    // "Wide screens"); empty: none given (the record's max_w x max_h and 240 x 240 then)
+    std::vector<ScreenSize> screens;
     FsModes modes;
 };
 
@@ -722,6 +731,20 @@ bool checkFile(WasmFile &f, std::string *err)
             if (x.t != Json::Str)
                 return bad("its manifest's \"wants\" is not a list of names");
             f.wants.push_back(x.s);
+        }
+    }
+    // (fb1) "screens": [[w, h], ...]; entries outside the limits are skipped, a list that isn't one is an error
+    if (const Json *sc = m.get("screens")) {
+        if (sc->t != Json::Arr)
+            return bad("its manifest's \"screens\" is not a list of [width, height]");
+        for (const Json &x : sc->a) {
+            if (x.t != Json::Arr || x.a.size() != 2 || x.a[0].t != Json::Num || x.a[1].t != Json::Num)
+                return bad("its manifest's \"screens\" is not a list of [width, height]");
+            const ScreenSize z{(uint16_t)std::max(0.0, std::min(x.a[0].n, 65535.0)),
+                                    (uint16_t)std::max(0.0, std::min(x.a[1].n, 65535.0))};
+            if (screenAllowed(z) && f.screens.size() < 8 &&
+                std::find(f.screens.begin(), f.screens.end(), z) == f.screens.end())
+                f.screens.push_back(z);
         }
     }
     f.ain = std::find(f.needs.begin(), f.needs.end(), "ain1") != f.needs.end() ? 2
@@ -1081,6 +1104,7 @@ public:
     void init(int demo) override
     {
         call(F_INIT, (uint32_t)demo);
+        findScreens();
         // aout1: the channels it gives (4..10), and a buffer for 3..N (asked once; kept across reboots)
         outCh_ = 2;
         if (fn_[F_AUDIO_OUT] && fn_[F_AUDIO_OUT_INFO] && !dead_) {
@@ -1100,6 +1124,66 @@ public:
         }
     }
     uint32_t audio_out_channels() const override { return outCh_; }
+
+    // ---- fb1 (remotefm1format CAPABILITIES.md "Wide screens"): both exports, else none
+    bool hasFb() const { return fn_[F_FB] && fn_[F_FB_RESIZE]; }
+    std::vector<ScreenSize> screens() const override
+    {
+        std::lock_guard<std::mutex> g(screensLock_);
+        return screens_;
+    }
+    // (after rfm1_init, the thread that drives the firmware) the sizes it draws: the manifest's, or without one the
+    // record's largest; 240 x 240 always among them. None without both exports or a record
+    void findScreens()
+    {
+        std::vector<ScreenSize> v;
+        FbFrame r;
+        if (f_ && hasFb() && readFb(&r, false)) {
+            v = f_->screens;
+            const ScreenSize big{(uint16_t)std::min(r.maxW, 65535u), (uint16_t)std::min(r.maxH, 65535u)};
+            if (v.empty() && screenAllowed(big) && !(big == kSquare))
+                v.push_back(big);
+            if (std::find(v.begin(), v.end(), kSquare) == v.end())
+                v.push_back(kSquare);
+        }
+        std::lock_guard<std::mutex> g(screensLock_);
+        screens_ = std::move(v);
+    }
+    bool fb_read(FbFrame *out) override { return hasFb() && readFb(out, true); }
+    bool fb_resize(uint32_t w, uint32_t h) override
+    {
+        return hasFb() && !dead_ && call(F_FB_RESIZE, w, h) == 1 && !dead_;
+    }
+    // a fresh rfm1_fb() and its record; pixels: also the wide buffer (checked to be in memory). false: no record
+    bool readFb(FbFrame *out, bool pixels)
+    {
+        if (dead_)
+            return false;
+        const uint32_t p = call(F_FB);
+        uint32_t r[10];
+        if (dead_ || !inMem(p, sizeof r))
+            return false;
+        std::memcpy(r, mem_ + p, sizeof r);
+        if (r[0] != 0x31424652u || r[1] < 1)
+            return false;
+        *out = FbFrame{};
+        out->maxW = r[2];
+        out->maxH = r[3];
+        out->w = r[4];
+        out->h = r[5];
+        out->stride = r[6];
+        out->writes = r[8];
+        out->wide = (r[9] & 1u) != 0;
+        if (!pixels || !out->wide)
+            return true;
+        if (out->w < 1 || out->w > kScreenMaxW || out->h < 1 || out->h > kScreenMaxH || out->stride < out->w ||
+            !inMem(r[7], (uint32_t)((uint64_t)out->stride * (out->h - 1) + out->w) * 2u)) {
+            out->wide = false;              // (a record that doesn't hold together: the panel's lcd, as without fb1)
+            return true;
+        }
+        out->px = reinterpret_cast<const uint16_t *>(mem_ + r[7]);
+        return true;
+    }
     void tick(uint32_t ms) override { fsApply(); call(F_TICK, ms); }
     void frame() override { fsApply(); call(F_FRAME); }
     void idle() override { fsApply(); call(F_IDLE); }
@@ -1499,6 +1583,8 @@ private:
     uint8_t *mem_ = nullptr;
     uint32_t memSize_ = 0;
     uint32_t desc_ = 0, scratch_ = 0, sStr_ = 0, sWords_ = 0, sAudio_ = 0, sAudioIn_ = 0;
+    mutable std::mutex screensLock_;            // (fb1) screens_: written after init, read by any thread
+    std::vector<ScreenSize> screens_;
     uint32_t sAux_ = 0, auxCh_ = 0, outCh_ = 2;  // (aout1) channels 3..N's buffer, its channels; the channels in use
     AudioIn *ain_ = nullptr;                    // (ain1) the engine's input ring
     uint32_t ainEpoch_ = 0, ainLat_ = 0;

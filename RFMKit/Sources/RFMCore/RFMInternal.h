@@ -4,8 +4,11 @@
 // a single-producer single-consumer queue and a triple buffer (the same as RemoteLink's and fm1remote's engine.h),
 // and how an engine reaches an rfmc_t's link.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <memory>
 
@@ -92,6 +95,25 @@ inline void lcdToRGBA(const uint16_t *lcd, uint8_t *rgba, uint32_t pixels)
         rgba[1] = (uint8_t)(g << 2 | g >> 4);
         rgba[2] = (uint8_t)(b << 3 | b >> 2);
         rgba[3] = 255;
+    }
+}
+
+// (fb1) a w x h picture (rows `stride` apart) for whatever takes 240 x 240 frames: scaled to fit, nearest neighbour,
+// centred on black, into out (240 x 240). The pixels are copied as they are (big-endian stays big-endian)
+inline void squareFrame(const uint16_t *px, uint32_t w, uint32_t h, uint32_t stride, uint16_t *out)
+{
+    constexpr uint32_t S = 240;
+    std::memset(out, 0, S * S * 2);
+    if (!w || !h)
+        return;
+    const double k = std::min((double)S / w, (double)S / h);
+    const uint32_t sw = std::min(S, (uint32_t)std::lround(w * k)), sh = std::min(S, (uint32_t)std::lround(h * k));
+    const uint32_t x0 = (S - sw) / 2, y0 = (S - sh) / 2;
+    for (uint32_t y = 0; y < sh; y++) {
+        const uint16_t *row = px + (size_t)std::min(h - 1, (uint32_t)((y + 0.5) / k)) * stride;
+        uint16_t *o = out + (size_t)(y0 + y) * S + x0;
+        for (uint32_t x = 0; x < sw; x++)
+            o[x] = row[std::min(w - 1, (uint32_t)((x + 0.5) / k))];
     }
 }
 

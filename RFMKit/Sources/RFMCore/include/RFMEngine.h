@@ -300,6 +300,16 @@ void rfme_reset_render_stats(rfme_t *e);
 // the LCD last published (any thread but the clock's): if its number differs from `have`, copied as RGBA8888
 // (240 x 240 x 4) into rgba; returns its number (0: none yet)
 uint32_t rfme_preview(rfme_t *e, uint32_t have, uint8_t *rgba);
+// the same at the screen's own size (fb1, wide screens: up to 480 x 320; else 240 x 240): *w, *h always set (the
+// last published, 240 x 240 before any); the pixels copied only when the number differs from `have` and cap (in
+// pixels) holds w x h
+uint32_t rfme_preview_screen(rfme_t *e, uint32_t have, uint8_t *rgba, uint32_t cap, uint32_t *w, uint32_t *h);
+// (fb1, remotefm1format CAPABILITIES.md "Wide screens") the sizes the loaded firmware draws, best first, as w, h
+// pairs into wh (at most max pairs); returns how many it has (0: no wide screens, or none loaded)
+uint32_t rfme_screens(rfme_t *e, uint16_t *wh, uint32_t max);
+// the size the host's view wants (one of rfme_screens'); the clock asks the firmware for it between calls, or for
+// 240 x 240 while the screen goes to an FM-1 or a Move. Kept across loads (a size the firmware lacks: 240 x 240)
+void rfme_screen_want(rfme_t *e, uint32_t w, uint32_t h);
 // (RFME_CLOCK_CALLER or NONE) FNV-1a of the core's LCD as it is now
 uint32_t rfme_lcd_hash(rfme_t *e);
 

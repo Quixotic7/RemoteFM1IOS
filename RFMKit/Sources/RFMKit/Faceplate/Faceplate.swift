@@ -80,6 +80,7 @@ public struct FaceplateView: View, @MainActor Equatable {
     var kind: FaceplateLayout.Kind?                 // nil: from the view's size
     var chrome = true                               // the status row / grabber (it sets ui.sheetOpen)
     var skin: Skin?                                 // an image behind it (SkinStore)
+    @Environment(\.displayScale) private var displayScale
 
     public init(feed: PanelFeed, ui: FaceplateUI, theme: Theme, chip: PanelChip, kind: FaceplateLayout.Kind? = nil,
                 chrome: Bool = true, skin: Skin? = nil) {
@@ -112,6 +113,26 @@ public struct FaceplateView: View, @MainActor Equatable {
     }
 
     private func openSheet() { withAnimation(.easeInOut(duration: 0.28)) { ui.sheetOpen = true } }
+
+    /// (fb1) the size to ask a wide-screen firmware for in this view: the first of its sizes the view's display shows
+    /// with a device pixel or more per firmware pixel across (the display alone: no bezel); else 240 x 240. size: the
+    /// laid-out size (before the zoom), pixelsPerPoint: the screen's scale times the zoom
+    static func wantedScreen(page: FaceplateUI.Page, alone: Bool, kind: FaceplateLayout.Kind, size: CGSize,
+                             sizes: [CGSize], pixelsPerPoint: CGFloat) -> CGSize {
+        FaceplateLayout.pickScreen(sizes, pixelsPerPoint: pixelsPerPoint, bezel: !alone) { z in
+            let a = z.width / max(1, z.height)
+            if alone { return FullDisplay.fit(aspect: a, in: size) }
+            switch page {
+            case .full:
+                return FaceplateLayout.full(kind, aspect: a).displayRect(FaceplateLayout.Mapper(ref: kind.ref, size: size)).size
+            case .controls:
+                let L = FaceplateLayout.controls(landscape: size.width > size.height, aspect: a)
+                return L.displayRect(FaceplateLayout.Mapper(ref: L.ref, size: size, uniform: size.width > 600)).size
+            case .screen:
+                return ScreenOnlyView.displaySize(size, aspect: a)
+            }
+        }
+    }
 
     public var body: some View {
         GeometryReader { geo in
@@ -154,6 +175,10 @@ public struct FaceplateView: View, @MainActor Equatable {
             .frame(width: size.width, height: size.height)
             .scaleEffect(z, anchor: .topLeading)
             .frame(width: real.width, height: real.height, alignment: .topLeading)
+            .onChange(of: Self.wantedScreen(page: ui.page, alone: ui.displayAlone, kind: k, size: size,
+                                            sizes: feed.screen.sizes, pixelsPerPoint: displayScale * z), initial: true) { _, w in
+                feed.wantScreen(w)
+            }
         }
         .onAppear { feed.start() }
         .onDisappear { feed.stop() }
@@ -296,7 +321,7 @@ struct FullView: View {
     let openSheet: () -> Void
 
     var body: some View {
-        let L = FaceplateLayout.full(kind)
+        let L = FaceplateLayout.full(kind, aspect: feed.screen.aspect)
         let m = FaceplateLayout.Mapper(ref: kind.ref, size: size)
         let s = m.s
         ZStack(alignment: .topLeading) {
@@ -313,11 +338,9 @@ struct FullView: View {
             OctWell(theme: theme, feed: feed, pad: o.pad * s, gap: o.gap * s, radius: o.radius * s,
                     buttonRadius: o.buttonRadius * s, font: o.font * s, height: o.height * m.sy)
                 .place(m.rect(o.x, o.y, o.width, o.height))
-            // the display
-            let ds = L.displaySize * s
-            let dr = CGRect(x: m.x(L.display.x) + L.displaySize * m.sx / 2 - ds / 2, y: m.y(L.display.y),
-                            width: ds, height: ds)
-            ProtectedDisplay(feed: feed, theme: theme, size: ds, ui: ui)
+            // the display (a wide screen's: a rectangle)
+            let dr = L.displayRect(m)
+            ProtectedDisplay(feed: feed, theme: theme, width: dr.width, height: dr.height, ui: ui)
                 .position(x: dr.midX, y: dr.midY)
             // KN1-4
             switch L.kn {
@@ -328,9 +351,9 @@ struct FullView: View {
             }
             // the buttons
             let b = L.buttons
-            ButtonGrid(theme: theme, feed: feed, bw: b.bw * m.sx, bh: b.bh * m.sy, gap: b.gap * s)
+            ButtonGrid(theme: theme, feed: feed, bw: b.bw * m.sx, bh: b.bh * m.sy, gap: b.gap * s, cols: b.cols)
                 .fixedSize()
-                .position(x: m.x(b.x) + b.size.width * m.sx / 2, y: m.y(b.y) + (2 * b.bh * m.sy + b.gap * s + 20) / 2)
+                .position(x: m.x(b.x) + b.size.width * m.sx / 2, y: m.y(b.y) + b.size(m).height / 2)
             // the keybed
             let kr = m.rect(L.keybed.minX, L.keybed.minY, L.keybed.width, L.keybed.height)
             KeybedView(theme: theme, feed: feed, size: kr.size,
@@ -344,7 +367,7 @@ struct FullView: View {
             }
             // the screen protector: its film over the display, its red tab beside the screen
             if kind.landscape {             // (the wide layouts only: the FM-1's own shape)
-                ScreenFilm(geo: FilmGeometry(display: dr, radius: max(10, (ds * 0.09).rounded()),
+                ScreenFilm(geo: FilmGeometry(display: dr, radius: max(10, (min(dr.width, dr.height) * 0.09).rounded()),
                                              tab: FilmGeometry.tab(display: dr)))
             }
         }
@@ -408,7 +431,7 @@ struct ControlsView: View {
 
     var body: some View {
         let landscape = size.width > size.height
-        let L = FaceplateLayout.controls(landscape: landscape)
+        let L = FaceplateLayout.controls(landscape: landscape, aspect: feed.screen.aspect)
         let m = FaceplateLayout.Mapper(ref: L.ref, size: size, uniform: size.width > 600)
         let s = m.s
         ZStack(alignment: .topLeading) {
@@ -418,9 +441,9 @@ struct ControlsView: View {
                 Grabber(theme: theme, width: gr.width * s, bar: 40 * s, height: gr.height * s, open: openSheet)
                     .position(x: size.width / 2, y: max(22, m.y(gr.midY)))
             }
-            let ds = L.displaySize * s
-            ProtectedDisplay(feed: feed, theme: theme, size: ds, ui: ui)
-                .position(x: m.x(L.display.x) + L.displaySize * m.sx / 2, y: m.y(L.display.y) + ds / 2)
+            let dr = L.displayRect(m)
+            ProtectedDisplay(feed: feed, theme: theme, width: dr.width, height: dr.height, ui: ui)
+                .position(x: dr.midX, y: dr.midY)
             // the deck's background: a sideways swipe here changes the deck
             Color.clear.contentShape(Rectangle())
                 .gesture(swipe { d in withAnimation(.easeInOut(duration: 0.2)) { ui.deck = d > 0 ? .keys : .buttons } })
@@ -561,13 +584,23 @@ struct ScreenOnlyView: View {
     let chrome: Bool
     let openSheet: () -> Void
 
-    var body: some View {
+    /// the display's size in a view of this size, for a screen of aspect a (1: the square one)
+    static func displaySize(_ size: CGSize, aspect a: CGFloat) -> CGSize {
         let portrait = size.height >= size.width
         let ref = portrait ? FaceplateLayout.Kind.phonePortrait.ref : FaceplateLayout.Kind.phoneLandscape.ref
         let m = FaceplateLayout.Mapper(ref: ref, size: size, uniform: true)
         let margin = 16 * m.s
         let top: CGFloat = portrait ? 0 : 22
-        let side = max(40, min(size.width - 2 * margin, size.height - 2 * margin - 2 * top))
+        let w = max(40, size.width - 2 * margin), h = max(40, size.height - 2 * margin - 2 * top)
+        if a <= 1.001 { let side = min(w, h); return CGSize(width: side, height: side) }
+        return FaceplateLayout.bezel(aspect: a, maxW: w, maxH: h)
+    }
+
+    var body: some View {
+        let portrait = size.height >= size.width
+        let ref = portrait ? FaceplateLayout.Kind.phonePortrait.ref : FaceplateLayout.Kind.phoneLandscape.ref
+        let m = FaceplateLayout.Mapper(ref: ref, size: size, uniform: true)
+        let d = Self.displaySize(size, aspect: feed.screen.aspect)
         ZStack(alignment: .topLeading) {
             if chrome {
                 if portrait, size.width < 600 {
@@ -582,7 +615,7 @@ struct ScreenOnlyView: View {
                         .position(x: size.width / 2, y: 22)
                 }
             }
-            ProtectedDisplay(feed: feed, theme: theme, size: side, ui: ui)
+            ProtectedDisplay(feed: feed, theme: theme, width: d.width, height: d.height, ui: ui)
                 .position(x: size.width / 2, y: size.height / 2)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)

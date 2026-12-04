@@ -51,8 +51,15 @@ public enum LEDLevel {
 
 /// the core's screen
 @MainActor @Observable public final class ScreenFeed {
+    public static let square = CGSize(width: 240, height: 240)
     public internal(set) var image: CGImage?
     public internal(set) var frames = 0
+    /// the screen's size in the firmware's pixels: 240 x 240, or a wide-screen firmware's (fb1, up to 480 x 320)
+    public internal(set) var size = ScreenFeed.square
+    /// (fb1) the sizes the firmware draws, best first; empty: only 240 x 240
+    public internal(set) var sizes: [CGSize] = []
+    /// width / height (1: square)
+    public var aspect: CGFloat { size.width / max(1, size.height) }
 }
 
 /// the LEDs and what is held
@@ -129,7 +136,10 @@ public final class PanelFeed {
     public var onFrame: (([UInt8]) -> Void)?
     private var panelSeq: UInt32 = 0
     private var previewSeq: UInt32 = 0
-    private var rgba = [UInt8](repeating: 0, count: Int(RFMC_W * RFMC_H * 4))
+    private var rgba = [UInt8](repeating: 0, count: 480 * 320 * 4)     // (fb1: up to 480 x 320)
+    private var square = [UInt8](repeating: 0, count: Int(RFMC_W * RFMC_H * 4))
+    private var screenWant = ScreenFeed.square
+    private var polls = 0
     private var keyTouches = [Int](repeating: 0, count: 27)   // this screen's fingers per key
     private var keyBits = [UInt32](repeating: 0, count: 4)     // the other sources' keys (by Source; screen unused)
     private var labelBits = [UInt32](repeating: 0, count: 4)   // each source's buttons (by Source)
@@ -155,6 +165,8 @@ public final class PanelFeed {
         previewSeq = 0
         pickupSeq = nil
         namesGen = 0
+        let z = screenWant                              // (fb1: the view's size, to the new engine too)
+        host?.withPanelEngine { rfme_screen_want($0, UInt32(z.width), UInt32(z.height)) }
     }
 
     // MARK: in (the same path as the FM-1's events)
@@ -292,19 +304,51 @@ public final class PanelFeed {
         pollNames()
         pickup.expire(now: ProcessInfo.processInfo.systemUptime)
         onTick?()
-        let s = rgba.withUnsafeMutableBufferPointer { b in host.withPanelEngine { rfme_preview($0, previewSeq, b.baseAddress) } }
+        polls += 1
+        if polls % 30 == 1 { pollSizes() }
+        var w: UInt32 = 0, h: UInt32 = 0
+        let cap = UInt32(rgba.count / 4)
+        let s = rgba.withUnsafeMutableBufferPointer { b in
+            host.withPanelEngine { rfme_preview_screen($0, previewSeq, b.baseAddress, cap, &w, &h) }
+        }
         if s != previewSeq, s != 0 {
             previewSeq = s
-            screen.image = RemoteController.image(rgba)
+            let z = CGSize(width: Int(w), height: Int(h))
+            if screen.size != z { screen.size = z }
+            screen.image = RemoteController.image(rgba, width: Int(w), height: Int(h))
             screen.frames += 1
-            onFrame?(rgba)
+            if let onFrame {                    // (thumbnails, the OMX-27: 240 x 240; a wide one scaled, on black)
+                if z == ScreenFeed.square {
+                    onFrame(Array(rgba.prefix(square.count)))
+                } else {
+                    _ = square.withUnsafeMutableBufferPointer { b in host.withPanelEngine { rfme_preview($0, 0, b.baseAddress) } }
+                    onFrame(square)
+                }
+            }
         }
+    }
+
+    /// (fb1) the sizes the loaded firmware draws (read now and then: a firmware change, a boot)
+    public func pollSizes() {
+        guard let host else { return }
+        var wh = [UInt16](repeating: 0, count: 16)
+        let n = Int(host.withPanelEngine { rfme_screens($0, &wh, 8) })
+        let list = (0..<min(n, 8)).map { CGSize(width: Int(wh[2 * $0]), height: Int(wh[2 * $0 + 1])) }
+        if screen.sizes != list { screen.sizes = list }
+    }
+
+    /// (fb1) the size the view on screen wants the firmware to draw (one of screen.sizes; 240 x 240 otherwise)
+    public func wantScreen(_ z: CGSize) {
+        guard z != screenWant, let host else { return }
+        screenWant = z
+        host.withPanelEngine { rfme_screen_want($0, UInt32(z.width), UInt32(z.height)) }
     }
 
     /// the button names, when the engine's core or the setting changed since the last look
     public func pollNames() {
         guard let host else { return }
         guard host.withPanelEngine({ rfme_button_names_gen($0) }) != namesGen else { return }
+        pollSizes()                                     // (a new firmware: its sizes, once booted; poll() looks again)
         let (n, g) = host.withPanelEngine { ButtonNames.read($0) }
         namesGen = g
         if names.value != n { names.value = n }

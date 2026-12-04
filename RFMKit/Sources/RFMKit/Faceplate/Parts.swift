@@ -56,34 +56,41 @@ struct Well: View {
 
 // MARK: - 5.1 Display
 
-/// the bezel and the core's 240 x 240 framebuffer, nearest-neighbour, snapped to whole device pixels when that keeps
-/// at least 92 % of the room
+/// the bezel and the core's framebuffer (240 x 240, or a wide-screen firmware's: the bezel a rectangle), nearest-
+/// neighbour, snapped to a whole number of device pixels per firmware pixel when that keeps at least 92 % of the room
 public struct DisplayView: View {
     let screen: ScreenFeed
     let theme: Theme
-    let size: CGFloat
+    let width: CGFloat, height: CGFloat
     @Environment(\.displayScale) private var scale
 
     public init(screen: ScreenFeed, theme: Theme, size: CGFloat) {
+        self.init(screen: screen, theme: theme, width: size, height: size)
+    }
+
+    public init(screen: ScreenFeed, theme: Theme, width: CGFloat, height: CGFloat) {
         self.screen = screen
         self.theme = theme
-        self.size = size
+        self.width = width
+        self.height = height
     }
 
     public var body: some View {
-        let pad = max(6, (size * 0.045).rounded()), br = max(10, (size * 0.09).rounded())
-        let lr = max(4, (size * 0.035).rounded())
-        let inner = size - 2 * pad
-        let k = (inner * scale / 240).rounded(.down)
-        let snapped = k >= 1 && k * 240 / scale >= inner * 0.92 ? k * 240 / scale : inner
+        let m = min(width, height)
+        let pad = FaceplateLayout.bezelPad(width, height), br = max(10, (m * 0.09).rounded())
+        let lr = max(4, (m * 0.035).rounded())
+        let fw = max(1, screen.size.width), fh = max(1, screen.size.height)
+        let f = min((width - 2 * pad) * scale / fw, (height - 2 * pad) * scale / fh)
+        let k = f.rounded(.down)
+        let px = k >= 1 && k >= f * 0.92 ? k : f            // (device pixels per firmware pixel)
         let bezel = RoundedRectangle(cornerRadius: br, style: .continuous)
         ZStack {
             bezel.fill(theme.bezel.color).hardShadow(bezel, .black.opacity(0.25), 4)
             FrameImage(screen: screen)
-                .frame(width: snapped, height: snapped)
-                .clipShape(RoundedRectangle(cornerRadius: lr * snapped / inner, style: .continuous))
+                .frame(width: fw * px / scale, height: fh * px / scale)
+                .clipShape(RoundedRectangle(cornerRadius: lr * px / max(f, 0.0001), style: .continuous))
         }
-        .frame(width: size, height: size)
+        .frame(width: width, height: height)
         .accessibilityElement()
         .accessibilityLabel("FM-1 display")
         .accessibilityAddTraits(.isImage)
@@ -366,26 +373,31 @@ public struct ButtonGrid: View {
     let theme: Theme
     let feed: PanelFeed
     let bw: CGFloat, bh: CGFloat, gap: CGFloat
+    let cols: Int                                   // 6 (6 x 2), or 3 (3 x 4: a wide screen on an iPad upright)
 
-    public init(theme: Theme, feed: PanelFeed, bw: CGFloat, bh: CGFloat, gap: CGFloat) {
+    public init(theme: Theme, feed: PanelFeed, bw: CGFloat, bh: CGFloat, gap: CGFloat, cols: Int = 6) {
         self.theme = theme
         self.feed = feed
         self.bw = bw
         self.bh = bh
         self.gap = gap
+        self.cols = cols == 3 ? 3 : 6
     }
 
     public var body: some View {
-        let rows = [Array(PanelFeed.Label.grid[0..<6]), Array(PanelFeed.Label.grid[6..<12])]
+        let n = 12 / cols
+        let rows = (0..<n).map { Array(PanelFeed.Label.grid[$0 * cols..<($0 + 1) * cols]) }
         VStack(spacing: gap) {
-            ForEach(0..<2, id: \.self) { r in
+            ForEach(0..<n, id: \.self) { r in
                 HStack(spacing: gap) {
                     ForEach(rows[r], id: \.self) { l in
                         PanelButton(label: l, theme: theme, lights: feed.lights, feed: feed, height: bh,
                                     radius: (bh * 0.24).rounded(), font: max(10, (bh * 0.26).rounded()))
                             .frame(width: bw, height: bh)
-                            .overlay(alignment: r == 0 ? .top : .bottom) { PrintedLabel(label: l, top: r == 0,
-                                                                                       theme: theme, feed: feed) }
+                            .overlay(alignment: r == 0 ? .top : .bottom) {
+                                // (the printed names go in the well's margins: above the top row, below the bottom one)
+                                if r == 0 || r == n - 1 { PrintedLabel(label: l, top: r == 0, theme: theme, feed: feed) }
+                            }
                     }
                 }
             }
