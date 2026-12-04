@@ -538,14 +538,16 @@ public struct SheetPage<Content: View>: View {
     let backTitle: String
     let back: () -> Void
     let scrollTo: String?
+    let accessory: AnyView?
     let content: Content
 
-    /// scrollTo: an id in the content shown at the top at first (screenshots)
-    public init(_ title: String, backTitle: String = "Controls", scrollTo: String? = nil, back: @escaping () -> Void,
-                @ViewBuilder content: () -> Content) {
+    /// scrollTo: an id in the content shown at the top at first (screenshots). accessory: beside the title (a button)
+    public init(_ title: String, backTitle: String = "Controls", scrollTo: String? = nil, accessory: AnyView? = nil,
+                back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.backTitle = backTitle
         self.scrollTo = scrollTo
+        self.accessory = accessory
         self.back = back
         self.content = content()
     }
@@ -565,9 +567,15 @@ public struct SheetPage<Content: View>: View {
                 .buttonStyle(.plain)
                 Spacer()
             }
-            Text(title).font(RFMFonts.title(20)).tracking(-0.4).foregroundStyle(Palette.sheetText)
-                .padding(.bottom, 6)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .center, spacing: 10) {
+                Text(title).font(RFMFonts.title(20)).tracking(-0.4).foregroundStyle(Palette.sheetText)
+                    .accessibilityAddTraits(.isHeader)
+                if let accessory {
+                    Spacer(minLength: 0)
+                    accessory
+                }
+            }
+            .padding(.bottom, 6)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }

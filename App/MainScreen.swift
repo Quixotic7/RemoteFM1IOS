@@ -61,6 +61,10 @@ struct LaunchOptions {
     var statesShare: String?                            // (DEBUG) -statesshare <name>: that state's … open (Share…)
     var backupDemo = false                              // (DEBUG) -backupdemo: Back up everything run at launch
     var makeThumbs = false                              // (DEBUG) -makethumbs: each built-in core run ~6 s for its thumbnail
+    var roulette: String?                               // (DEBUG) -roulette [spin|cat|down]: the Firmware page's roulette
+                                                        // open (spin: one spin; cat, down: one spin of that pool)
+    var roulettePick: String?                           // (DEBUG) -roulettepick <id>: the spin lands on that firmware
+    var rouletteFail = false                            // (DEBUG) -roulettefail: its download goes to a bad address
     var displayAlone = false                            // -displayalone: the display alone, full size
     var protector: Bool?                                // -protector on|off: the screen protector put on or taken off
     var peel: Double?                                   // -peel 0.3: the film drawn that far peeled (screenshots)
@@ -103,6 +107,9 @@ struct LaunchOptions {
         statesShare = value("-statesshare")
         backupDemo = a.contains("-backupdemo")
         makeThumbs = a.contains("-makethumbs")
+        if a.contains("-roulette") { roulette = value("-roulette") ?? "" }
+        roulettePick = value("-roulettepick")
+        rouletteFail = a.contains("-roulettefail")
         #endif
     }
 }
@@ -134,6 +141,7 @@ struct MainScreen: View {
     @State private var editingFirmware = false          // the Firmware page's Edit: a delete control per imported row
     @State private var confirmDelete: String?           // the file (its name) whose row asks "Delete?"
     @State private var askRemoveOld = false             // Remove old versions: asking
+    @State private var showRoulette = false             // the Firmware page's roulette (its header's dice)
     @State private var showDiagnostics = false
     @State private var settingsOpened = Date.distantPast    // (a tap so soon after is the press that opened it)
     @State private var showBluetooth = false
@@ -430,6 +438,12 @@ struct MainScreen: View {
         syncMirror()
         if options.backupDemo { backUp() }
         if options.makeThumbs { Task { await makeThumbs() } }
+        if let r = options.roulette {
+            if let m = FirmwareRoulette.Mode(rawValue: r) { FirmwareRoulette.setMode(m) }
+            page = .firmware
+            ui.sheetOpen = true
+            showRoulette = true
+        }
         #endif
         if options.themeEditor { ui.editorOpen = true }
         if options.displayAlone { ui.displayAlone = true }
@@ -841,7 +855,15 @@ struct MainScreen: View {
         let imported = shown.filter(\.imported)
         let broken = library.files.filter { $0.error != nil }
         let files = library.files
-        return SheetPage(player.current?.name ?? "Firmware", scrollTo: options.sheetScroll, back: { page = nil }) {
+        let dice = RouletteHeaderButton(on: showRoulette) {
+            withAnimation(.easeOut(duration: 0.22)) { showRoulette.toggle() }
+        }
+        return SheetPage(player.current?.name ?? "Firmware", scrollTo: options.sheetScroll, accessory: AnyView(dice),
+                         back: { page = nil }) {
+            if showRoulette {
+                roulette.padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             if let c = player.current {
                 FirmwareInfoCard(info: FirmwareInfo.lookup(c, details: catalog.details), running: player.running) { u, done in
                     openURL(u) { done($0) }
@@ -968,6 +990,41 @@ struct MainScreen: View {
             }
             if !player.message.isEmpty { SheetNote(player.message, color: .orange) }
         }
+    }
+
+    /// firmware roulette: the pools from the lists this page shows (built in, imported, Get firmware's)
+    private var roulette: some View {
+        let cores = FirmwareListing.visible(player.cores, selected: player.selected, added: addedDates)
+        let p = FirmwareRoulette.pools(cores: cores, entries: catalog.list(builtIn: builtIn))
+        #if DEBUG
+        let spin = ["spin", "cat", "down"].contains(options.roulette ?? "")
+        let force = options.roulettePick
+        #else
+        let spin = false, force: String? = nil
+        #endif
+        return FirmwareRoulettePanel(catalog: p.cat, downloaded: p.down, current: player.current?.firmwareID,
+                                     currentName: player.current?.name ?? "", progress: catalog.progress,
+                                     spinAtStart: spin, forcePick: force) { await roulettePlay($0) }
+            .task { await catalog.refreshIfOlder(than: 600) }
+    }
+
+    /// a roulette pick played: selected when it is here, else installed first (it then stays under Imported). false:
+    /// the download failed, and the one playing keeps playing
+    private func roulettePlay(_ it: FirmwareRoulette.Item) async -> Bool {
+        if let k = it.core {
+            player.select(k)
+            return true
+        }
+        guard var e = it.entry else { return false }
+        #if DEBUG
+        if options.rouletteFail {
+            e.downloads = e.downloads.map { var d = $0; d.url = URL(string: "https://invalid.invalid/\(d.fileName)")!; return d }
+        }
+        #endif
+        guard let f = await catalog.install(e) else { return false }
+        player.catalogChanged()
+        player.select(f.key)
+        return true
     }
 
     /// the selected firmware's safety copies (PLAN.md section 18), Restore asked inline

@@ -67,6 +67,8 @@ PHONE_SHOTS=(
     "phone-sheet-keychannel|-source phone -view full -sheetpage keychannel -orientation portrait"
     "phone-sheet-midimode|-source phone -view full -sheetpage midimode -demomap -orientation portrait"
     "phone-firmware-fwedit|-source phone -view full -firmwareedit -orientation portrait"
+    # the Firmware page's roulette just after a spin of Downloaded (DEBUG -roulette spin|down)
+    "phone-firmware-roulette@7|-source phone -view full -roulette down -orientation portrait"
     # PLAN.md section 18: Reset firmware… asked; the Safety copies page (DEBUG -safetydemo: made-up copies)
     "phone-firmware-reset|-source phone -view full -sheetpage firmware -sheetscroll reset -askreset -orientation portrait"
     "phone-safety-copies|-source phone -view full -sheetpage safetycopies -safetydemo -orientation portrait"
