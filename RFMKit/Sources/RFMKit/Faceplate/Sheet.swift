@@ -16,6 +16,9 @@ public struct PullDownSheet<Content: View>: View {
     @Binding var open: Bool
     let content: Content
     @State private var drag: CGFloat = 0
+    /// the keyboard's top, on screen (nil: no keyboard). The sheet keeps its height when the keyboard comes up (it
+    /// shrank to a strip over the keys, the owner 2026-12-03); the page pads its list by the part the keys cover
+    @State private var keyboardTop: CGFloat?
 
     public init(open: Binding<Bool>, @ViewBuilder content: () -> Content) {
         _open = open
@@ -38,8 +41,10 @@ public struct PullDownSheet<Content: View>: View {
                         .accessibilityLabel("Close controls")
                         .accessibilityAddTraits(.isButton)
                         .transition(.opacity)
+                    let covered = keyboardTop.map { max(0, geo.frame(in: .global).minY + h - $0) } ?? 0
                     VStack(spacing: 0) {
                         content
+                            .environment(\.sheetKeyboardCover, covered)
                             .padding(.top, top > 0 ? 9 : 14)
                             .padding(.horizontal, 20)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -71,7 +76,15 @@ public struct PullDownSheet<Content: View>: View {
             }
             .frame(width: size.width, height: size.height, alignment: .top)
         }
+        .ignoresSafeArea(.keyboard)
         .animation(.easeInOut(duration: 0.28), value: open)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+            guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            keyboardTop = f.height > 0 ? f.minY : nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardTop = nil
+        }
     }
 
     private func close() { withAnimation(.easeInOut(duration: 0.28)) { open = false } }
@@ -533,6 +546,13 @@ public struct SheetStatus: View {
 }
 
 /// a sub-page of the sheet: "‹ back" and a title, then its content (scrolls)
+extension EnvironmentValues {
+    /// how much of the sheet's bottom the keyboard covers (PullDownSheet): SheetPage pads its list by it
+    @Entry var sheetKeyboardCover: CGFloat = 0
+    /// scrolls the sheet page to a view's id, at the top (SheetPage): a search box brings itself up over the keys
+    @Entry public var sheetScroll: ((String) -> Void)? = nil
+}
+
 public struct SheetPage<Content: View>: View {
     let title: String
     let backTitle: String
@@ -551,6 +571,8 @@ public struct SheetPage<Content: View>: View {
         self.back = back
         self.content = content()
     }
+
+    @Environment(\.sheetKeyboardCover) private var keyboardCover
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -579,9 +601,13 @@ public struct SheetPage<Content: View>: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }
-                        .padding(.bottom, 12)
+                        .padding(.bottom, 12 + keyboardCover)
+                        .environment(\.sheetScroll) { id in
+                            withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
+                        }
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
                 .onAppear {
                     guard let scrollTo else { return }
                     DispatchQueue.main.async { proxy.scrollTo(scrollTo, anchor: .top) }

@@ -138,6 +138,8 @@ struct MainScreen: View {
     @AppStorage("firmware.sort") private var firmwareSort = FirmwareListing.Sort.name
     /// the Firmware page's search box (by name; not kept between launches)
     @State private var firmwareQuery = ""
+    /// the Firmware page shows only imported firmware (the owner, 2026-12-03: straight to the ones you added)
+    @AppStorage("firmware.hideBuiltIn") private var hideBuiltIn = false
     @AppStorage("rfm1.perfWarnings") private var perfWarnings = true   // the CPU banner over the faceplate
     @State private var sidebarOpen = false              // the firmware sidebar (a swipe in from the left edge)
     @State private var editingFirmware = false          // the Firmware page's Edit: a delete control per imported row
@@ -856,7 +858,7 @@ struct MainScreen: View {
                                    by: firmwareSort, updated: catalog.updated),
             query: firmwareQuery)
         let searching = !firmwareQuery.trimmingCharacters(in: .whitespaces).isEmpty
-        let builtIn = shown.filter { !$0.imported }
+        let builtIn = hideBuiltIn ? [] : shown.filter { !$0.imported }
         let imported = shown.filter(\.imported)
         let broken = library.files.filter { $0.error != nil }
         let files = library.files
@@ -894,24 +896,46 @@ struct MainScreen: View {
             }
             dataRows(from: .firmware).padding(.top, 12)
                 .id("reset")
-            FirmwareSearchField(text: $firmwareQuery)
-                .padding(.top, 18)
-                .id("search")
-            SheetSectionTitle("Sort", top: 14)
+            SheetSectionTitle("Sort")
+                .overlay(alignment: .bottomTrailing) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { hideBuiltIn.toggle() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: hideBuiltIn ? "eye.slash" : "eye").font(.system(size: 13, weight: .semibold))
+                            Text("Built in").font(RFMFonts.ui(14, 700))
+                        }
+                        .foregroundStyle(hideBuiltIn ? Palette.sheetMuted : Palette.sheetAccent)
+                        .padding(.horizontal, 6).frame(height: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Show built-in firmware")
+                    .accessibilityValue(hideBuiltIn ? "Off" : "On")
+                    .accessibilityAddTraits(.isToggle)
+                }
             ChipPicker(FirmwareListing.Sort.allCases.map { ($0, $0.title) }, selected: $firmwareSort)
-            SheetSectionTitle("Built in", top: 14)
-            if searching && shown.isEmpty {
+            FirmwareSearchField(text: $firmwareQuery, prompt: hideBuiltIn ? "Search imported firmware" : "Search firmware",
+                                scrollID: "search")
+                .padding(.top, 12)
+                .id("search")
+            if searching && shown.isEmpty || searching && hideBuiltIn && imported.isEmpty {
                 SheetNote("No firmware matches \u{201C}\(firmwareQuery.trimmingCharacters(in: .whitespaces))\u{201D}. Get firmware has more.")
-            } else if searching && builtIn.isEmpty {
-                SheetNote("None built in.")
             }
-            FirmwareTileGrid(cores: builtIn, selected: player.selected) { player.select($0) }
-                .id("builtin")
-            GetMoreButton(count: catalog.list(builtIn: self.builtIn).filter {
+            let getMore = GetMoreButton(count: catalog.list(builtIn: self.builtIn).filter {
                 if case .notInstalled = catalog.state($0) { true } else { false }
             }.count, updates: updates) { page = .getFirmware }
-                .padding(.top, 14)
-                .id("getmore")
+            if !hideBuiltIn {
+                SheetSectionTitle("Built in", top: 14)
+                if searching && builtIn.isEmpty && !shown.isEmpty {
+                    SheetNote("None built in.")
+                }
+                FirmwareTileGrid(cores: builtIn, selected: player.selected) { player.select($0) }
+                    .id("builtin")
+                getMore
+                    .padding(.top, 14)
+                    .id("getmore")
+            }
             SheetSectionTitle("Imported")
                 .overlay(alignment: .bottomTrailing) {
                     if !files.isEmpty {
@@ -966,6 +990,9 @@ struct MainScreen: View {
                 if !editingFirmware {
                     SheetRow("Add firmware file…", divider: false) { showImporter = true }
                 }
+            }
+            if hideBuiltIn {                            // (built in hidden: Get firmware after the imported ones)
+                getMore.padding(.top, 14).id("getmore")
             }
             // (each update keeps the version before it, so a firmware's way back: these pile up)
             let old = library.oldVersions(cores: player.cores, keep: player.selected)

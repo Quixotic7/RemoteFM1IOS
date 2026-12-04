@@ -294,20 +294,32 @@ public struct ChipPicker<T: Hashable>: View {
     }
 }
 
-/// the Firmware page's search box (above its sort chips): a capsule like the chips, a magnifying glass, the text,
-/// and a clear button while it holds any
+/// a firmware search box (the Firmware page, under its sort chips; Get firmware): a capsule like the chips, a
+/// magnifying glass, the text, and a clear button while it holds any. scrollID: its own id in the sheet page, which
+/// it scrolls to the top when tapped, so the results show between it and the keyboard
 public struct FirmwareSearchField: View {
     @Binding var text: String
+    let prompt: String
+    let scrollID: String?
     @FocusState private var focused: Bool
+    #if os(iOS)
+    @Environment(\.sheetScroll) private var sheetScroll
+    #else
+    private let sheetScroll: ((String) -> Void)? = nil
+    #endif
 
-    public init(text: Binding<String>) { _text = text }
+    public init(text: Binding<String>, prompt: String = "Search firmware", scrollID: String? = nil) {
+        _text = text
+        self.prompt = prompt
+        self.scrollID = scrollID
+    }
 
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.sheetMuted)
                 .accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text("Search firmware").foregroundColor(Palette.sheetMuted))
+            TextField("", text: $text, prompt: Text(prompt).foregroundColor(Palette.sheetMuted))
                 .font(RFMFonts.ui(15, 600)).foregroundStyle(Palette.sheetText)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -315,7 +327,7 @@ public struct FirmwareSearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .focused($focused)
-                .accessibilityLabel("Search firmware by name")
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 16))
@@ -332,6 +344,11 @@ public struct FirmwareSearchField: View {
         .overlay(Capsule().strokeBorder(focused ? Palette.sheetAccent : Palette.sheetBorder, lineWidth: 1))
         .contentShape(Capsule())
         .onTapGesture { focused = true }
+        .onChange(of: focused) { _, on in
+            guard on, let scrollID, let sheetScroll else { return }
+            // (after the keyboard has started up: the page's padding for it lets the box reach the top)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { sheetScroll(scrollID) }
+        }
     }
 }
 

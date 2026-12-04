@@ -19,6 +19,7 @@ struct GetFirmwarePage: View {
     let open: (String) -> Void
 
     @AppStorage("getfirmware.filter") private var filter = Filter.all
+    @State private var query = ""                       // the search box (name, id, author, category)
 
     enum Filter: String { case all, notInstalled, updated }
 
@@ -60,7 +61,10 @@ struct GetFirmwarePage: View {
 
     var body: some View {
         let all = store.list(builtIn: builtIn)
-        let list = filtered(all)
+        let list = filtered(all).filter {
+            FirmwareListing.matches([$0.name, $0.id, $0.author, $0.category], query: query)
+        }
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         let updates = store.updates(builtIn: builtIn)
         SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, back: back) {
             // (every update in one go, one after another: each the same install as its own Update button)
@@ -74,9 +78,15 @@ struct GetFirmwarePage: View {
             ChipPicker([(Filter.all, "All"), (.notInstalled, "Not installed"), (.updated, "Recently updated")],
                        selected: $filter)
                 .padding(.top, 12)
+            FirmwareSearchField(text: $query, prompt: "Search the catalog", scrollID: "search")
+                .padding(.top, 12)
+                .id("search")
             SheetSectionTitle(filter == .notInstalled ? "Not installed" : filter == .updated ? "Newest releases first" : "Available",
                               top: 14)
-            if list.isEmpty, !all.isEmpty {
+            if list.isEmpty, !all.isEmpty, searching {
+                SheetNote("No firmware matches \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}"
+                          + (filter == .all ? "." : " here. Try All."))
+            } else if list.isEmpty, !all.isEmpty {
                 SheetNote(filter == .notInstalled ? "Every firmware in the catalog is on this device." : "No firmware here.")
             } else if list.isEmpty {
                 SheetNote(store.checking ? "Getting the list…" : store.problem.isEmpty ? "No firmware to download yet." : store.problem,

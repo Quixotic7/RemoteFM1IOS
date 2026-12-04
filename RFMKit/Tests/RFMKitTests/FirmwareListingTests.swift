@@ -52,6 +52,10 @@ final class FirmwareListingTests: XCTestCase {
         XCTAssertEqual(ids("drums"), ["saadet"], "the family")
         XCTAssertEqual(ids("aa11"), [], "not an import's hash id")
         XCTAssertEqual(ids("loom drums"), [], "every word must match")
+        // Get firmware's search: any of the texts (name, id, author, category)
+        XCTAssertTrue(FirmwareListing.matches(["Saadet", "saadet", "Kerem Kilic", "synth"], query: "kerem"))
+        XCTAssertTrue(FirmwareListing.matches(["Saadet", "saadet", "Kerem Kilic", "synth"], query: "synth saa"))
+        XCTAssertFalse(FirmwareListing.matches(["Saadet", "saadet", "Kerem Kilic", "synth"], query: "drum"))
     }
 
     func testSorting() {

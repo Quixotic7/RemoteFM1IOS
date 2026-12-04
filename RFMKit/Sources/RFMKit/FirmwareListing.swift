@@ -50,12 +50,16 @@ public enum FirmwareListing {
     /// the cores whose name, firmware id or family holds every word of the query (case and accents ignored, in any
     /// order: "loom 8" finds LOOM-8); an empty query keeps them all. The Firmware page's search box.
     public static func matching(_ cores: [CoreInfo], query: String) -> [CoreInfo] {
-        let words = query.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" }).map(String.init)
-        if words.isEmpty { return cores }
-        return cores.filter { c in
-            let text = "\(c.name) \(c.coreID) \(c.family)"   // coreID, not firmwareID: an import's id is a hash
-            return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        }
+        cores.filter { matches([$0.name, $0.coreID, $0.family], query: query) }   // coreID, not firmwareID: an import's id is a hash
+    }
+
+    /// every word of the query is in one of these texts (case and accents ignored; "-" and "_" split words); an
+    /// empty query matches. Get firmware's search too (name, id, author, category)
+    public static func matches(_ texts: [String], query: String) -> Bool {
+        let words = query.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
+        if words.isEmpty { return true }
+        let text = texts.joined(separator: " ")
+        return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 
     /// a firmware selected now (recently used)
