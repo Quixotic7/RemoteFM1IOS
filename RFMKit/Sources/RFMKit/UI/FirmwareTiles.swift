@@ -2,8 +2,9 @@
 // Copyright (C) 2026 RemoteFM1 contributors
 // The Firmware panel's parts (the app's and the AU's): the running firmware's card (its thumbnail, name, version,
 // author, the catalog's tag and description trimmed to three lines with More, View source on GitHub) and the firmware
-// list as a grid of small boxes (the thumbnail, else the name on a colour of its own; name and version under it; the
-// running one outlined; a tap switches; a long press gives an imported one's Delete).
+// list as a grid of small boxes (the thumbnail, else the name on a colour of its own, its features' icons in the
+// top-right corner; name and version under it; the running one outlined and ticked bottom-left; a tap switches; a long
+// press gives an imported one's Delete).
 
 import SwiftUI
 #if os(iOS)
@@ -78,15 +79,115 @@ public struct FantasyTag: View {
     }
 }
 
+extension FirmwareListing.Feature {
+    var symbol: String {
+        switch self {
+        case .audioIn: "mic.fill"
+        case .fantasy: "sparkles"
+        case .wideScreen: "rectangle.ratio.16.to.9"
+        case .files: "folder.fill"
+        case .editor: "slider.horizontal.3"
+        case .reader: "speaker.wave.2.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .audioIn: Color(red: 0.36, green: 0.79, blue: 0.65)
+        case .fantasy: Color(red: 0.62, green: 0.5, blue: 1)
+        case .wideScreen: Color(red: 0.52, green: 0.72, blue: 0.92)
+        case .files: Color(red: 0.98, green: 0.78, blue: 0.46)
+        case .editor: Color(red: 0.93, green: 0.58, blue: 0.69)
+        case .reader: Color(red: 0.94, green: 0.94, blue: 0.9)
+        }
+    }
+}
+
+/// a firmware's features as small icons (on a dark pill over a thumbnail; bare beside a name)
+public struct FeatureIcons: View {
+    let features: [FirmwareListing.Feature]
+    var pill = true
+    var size: CGFloat = 11
+
+    public init(_ c: CoreInfo, details: [String: AvailableFirmware] = [:], pill: Bool = true, size: CGFloat = 11) {
+        self.init(FirmwareListing.features(c, details: details), pill: pill, size: size)
+    }
+
+    public init(_ features: [FirmwareListing.Feature], pill: Bool = true, size: CGFloat = 11) {
+        self.features = features
+        self.pill = pill
+        self.size = size
+    }
+
+    public var body: some View {
+        if !features.isEmpty {
+            HStack(spacing: pill ? 4 : 5) {
+                ForEach(features) { f in
+                    Image(systemName: f.symbol).font(.system(size: size, weight: .bold)).foregroundStyle(f.color)
+                }
+            }
+            .padding(.horizontal, pill ? 5 : 0).padding(.vertical, pill ? 3 : 0)
+            .background(Capsule().fill(Color.black.opacity(pill ? 0.62 : 0)))
+            .fixedSize()
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// ", takes audio in, Fantasy CFW" (for an accessibility label)
+    static func spoken(_ c: CoreInfo, details: [String: AvailableFirmware]) -> String {
+        FirmwareListing.features(c, details: details).map { ", " + $0.spoken }.joined()
+    }
+}
+
+/// the feature chips: a firmware list shows only the firmware that has every one picked
+public struct FeatureChips: View {
+    @Binding var picked: Set<FirmwareListing.Feature>
+    let features: [FirmwareListing.Feature]
+
+    public init(picked: Binding<Set<FirmwareListing.Feature>>,
+                features: [FirmwareListing.Feature] = FirmwareListing.Feature.allCases) {
+        _picked = picked
+        self.features = features
+    }
+
+    public var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(features) { f in
+                    let on = picked.contains(f)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { if on { picked.remove(f) } else { picked.insert(f) } }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: f.symbol).font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(on ? Palette.sheetBackground : f.color)
+                            Text(f.title).font(RFMFonts.ui(13, 700))
+                                .foregroundStyle(on ? Palette.sheetBackground : Palette.sheetText)
+                        }
+                        .padding(.horizontal, 11).frame(height: 32)
+                        .background(Capsule().fill(on ? Palette.sheetAccent : Palette.sheetSurface))
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : Palette.sheetBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Only firmware with \(f.title.lowercased())")
+                    .accessibilityAddTraits(on ? [.isToggle, .isSelected] : .isToggle)
+                }
+            }
+        }
+    }
+}
+
 /// the firmware list as a grid of boxes
 public struct FirmwareTileGrid: View {
     let cores: [CoreInfo]
     let selected: String
     let select: (String) -> Void
     let delete: ((CoreInfo) -> (() -> Void)?)?
+    let details: [String: AvailableFirmware]
 
-    public init(cores: [CoreInfo], selected: String, select: @escaping (String) -> Void,
-                delete: ((CoreInfo) -> (() -> Void)?)? = nil) {
+    public init(cores: [CoreInfo], selected: String, details: [String: AvailableFirmware] = [:],
+                select: @escaping (String) -> Void, delete: ((CoreInfo) -> (() -> Void)?)? = nil) {
+        self.details = details
         self.cores = cores
         self.selected = selected
         self.select = select
@@ -107,10 +208,8 @@ public struct FirmwareTileGrid: View {
                 FirmwareThumb(id: c.firmwareID, name: c.name)
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(on ? Palette.sheetAccent : Palette.sheetBorder, lineWidth: on ? 2.5 : 1))
+                    .overlay(alignment: .topTrailing) { FeatureIcons(c, details: details).padding(5) }
                     .overlay(alignment: .bottomLeading) {
-                        if c.isVirtual { FantasyTag(small: true).padding(5) }
-                    }
-                    .overlay(alignment: .topTrailing) {
                         if on {
                             Image(systemName: "checkmark.circle.fill").font(.system(size: 18, weight: .bold))
                                 .symbolRenderingMode(.palette)
@@ -134,7 +233,7 @@ public struct FirmwareTileGrid: View {
                 Button(role: .destructive, action: del) { Label("Delete \(c.name) \(c.version)", systemImage: "trash") }
             }
         }
-        .accessibilityLabel("\(c.name) \(c.version)\(c.imported ? ", imported" : "")\(c.isVirtual ? ", Fantasy CFW" : "")")
+        .accessibilityLabel("\(c.name) \(c.version)\(c.imported ? ", imported" : "")\(FeatureIcons.spoken(c, details: details))")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -361,10 +460,12 @@ public struct FirmwareSidebar: View {
     @Binding var open: Bool
     let select: (String) -> Void
     let getMore: () -> Void
+    let details: [String: AvailableFirmware]
     @GestureState private var drag: CGFloat = 0
 
-    public init(cores: [CoreInfo], selected: String, open: Binding<Bool>, select: @escaping (String) -> Void,
-                getMore: @escaping () -> Void) {
+    public init(cores: [CoreInfo], selected: String, details: [String: AvailableFirmware] = [:], open: Binding<Bool>,
+                select: @escaping (String) -> Void, getMore: @escaping () -> Void) {
+        self.details = details
         self.cores = cores
         self.selected = selected
         _open = open
@@ -457,7 +558,7 @@ public struct FirmwareSidebar: View {
                     HStack(spacing: 6) {
                         Text(c.name).font(RFMFonts.ui(15, 700)).foregroundStyle(on ? Palette.sheetAccent : Palette.sheetText)
                             .lineLimit(1)
-                        if c.isVirtual { FantasyTag(small: true) }
+                        FeatureIcons(c, details: details, pill: false, size: 11)
                     }
                     Text(c.version + (c.imported ? "" : " · built in")).font(RFMFonts.ui(12, 500))
                         .foregroundStyle(Palette.sheetMuted2).lineLimit(1)
@@ -473,7 +574,7 @@ public struct FirmwareSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(c.name) \(c.version)")
+        .accessibilityLabel("\(c.name) \(c.version)\(FeatureIcons.spoken(c, details: details))")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

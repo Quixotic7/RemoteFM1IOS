@@ -45,6 +45,8 @@ public struct CoreInfo: Sendable, Equatable, Identifiable {
     public var isVirtual = false
     /// (ain1) live audio input: 0 none, 1 its manifest "wants" it, 2 "needs" it
     public var audioIn = 0
+    /// (fb1) it can draw a wide screen: "fb1" in its manifest's needs or wants, or a wide size in its "screens"
+    public var wideScreen = false
     public var folders: [String: String] = [:]
 
     public var imported: Bool { kind == "wasm" }

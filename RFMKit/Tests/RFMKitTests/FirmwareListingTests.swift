@@ -144,4 +144,62 @@ final class FirmwareListingTests: XCTestCase {
         XCTAssertEqual(d["rainbow"]?.editor ?? "", "", "https only")
         XCTAssertEqual(ManagerList.port(for: "felucca", name: "Felucca", details: d), "Felucca", "the app's list")
     }
+
+    func testManifestFeatures() {
+        typealias M = FirmwareCatalog.ManifestFlags
+        let wide = M(json: #"{"wants":["fb1"],"screens":[[480,272],[240,240]]}"#)
+        XCTAssertTrue(wide.wide)
+        XCTAssertTrue(M(json: #"{"screens":[[400,240]]}"#).wide, "a wide size, even without fb1 in wants")
+        XCTAssertFalse(M(json: #"{"screens":[[240,240]]}"#).wide)
+        let f = M(json: #"{"virtual":true,"needs":["fs1","ain1"],"folders":{"audio":"r","data":"rw","x":"r"}}"#)
+        XCTAssertEqual(f.folders, ["audio": "r", "data": "rw"])
+        XCTAssertEqual(f.audioIn, 2)
+        XCTAssertTrue(f.virtual)
+        XCTAssertEqual(M(json: #"{"folders":{"audio":"r"}}"#).folders, [:], "folders count only with fs1")
+        XCTAssertEqual(M(json: "not json"), M())
+    }
+
+    func testFeatureFilter() {
+        var a = core("rfm1:a", "a", "1", wasm: true)
+        a.audioIn = 1
+        a.isVirtual = true
+        var b = core("rfm1:b", "b", "1", wasm: true)
+        b.isVirtual = true
+        b.wideScreen = true
+        b.folders = ["data": "rw"]
+        let x = core("x0x", "x0x", "1", wasm: false)
+        let cart = core(CoreCartTransport.firmwareID, CoreCartTransport.firmwareID, "1", wasm: false)
+        XCTAssertEqual(FirmwareListing.features(a), [.audioIn, .fantasy])
+        XCTAssertEqual(FirmwareListing.features(b), [.fantasy, .wideScreen, .files])
+        XCTAssertEqual(FirmwareListing.features(x), [.reader])
+        XCTAssertEqual(FirmwareListing.features(cart), [.editor], "the DX7 cartridge editor")
+        let felucca = core("felucca", "felucca", "1", wasm: false)
+        XCTAssertEqual(FirmwareListing.features(felucca), [.editor], "the editor the app knows")
+        let all = [a, b, x, cart]
+        XCTAssertEqual(FirmwareListing.having(all, []).count, 4)
+        XCTAssertEqual(FirmwareListing.having(all, [.fantasy]).map(\.id), ["rfm1:a", "rfm1:b"])
+        XCTAssertEqual(FirmwareListing.having(all, [.fantasy, .wideScreen]).map(\.id), ["rfm1:b"], "every one picked")
+        XCTAssertEqual(FirmwareListing.having(all, [.audioIn, .files]), [])
+    }
+
+    func testCatalogFeatures() throws {
+        let json = """
+        {"firmwares": [
+          {"id": "elasticat", "name": "Elasticat", "rfm1": {"file": "e.rfm1", "version": "1", "ain": "wants", "virtual": true}},
+          {"id": "viscera", "name": "Viscera", "rfm1": {"file": "v.rfm1", "version": "1", "ain": "needs"}},
+          {"id": "x0x", "name": "x0x", "rfm1": {"file": "x.rfm1", "version": "1"}}
+        ]}
+        """
+        let s = try FeedSnapshot.parse(Data(json.utf8), feed: .remotefm1)
+        let by = Dictionary(uniqueKeysWithValues: s.firmware.map { ($0.id, $0) })
+        XCTAssertEqual(by["elasticat"]?.audioIn, 1)
+        XCTAssertEqual(by["viscera"]?.audioIn, 2)
+        XCTAssertEqual(FirmwareListing.features(by["elasticat"]!, installed: nil), [.audioIn, .fantasy], "rfm1's virtual too")
+        XCTAssertEqual(FirmwareListing.features(by["x0x"]!, installed: nil), [.reader])
+        var c = core("rfm1:x0x", "x0x", "1", wasm: true)
+        c.wideScreen = true
+        XCTAssertEqual(FirmwareListing.features(by["x0x"]!, installed: c), [.wideScreen, .reader], "the installed file's")
+        let back = try JSONDecoder().decode(AvailableFirmware.self, from: JSONEncoder().encode(by["viscera"]!))
+        XCTAssertEqual(back.audioIn, 2, "kept in the cache")
+    }
 }
