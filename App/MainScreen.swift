@@ -527,7 +527,7 @@ struct MainScreen: View {
         case .states: statesPage
         case .transfer: transferPage
         case .getFirmware:
-            GetFirmwarePage(store: catalog, builtIn: builtIn, scrollTo: options.sheetScroll, back: { page = .firmware }) { id in
+            GetFirmwarePage(store: catalog, builtIn: builtIn, installed: player.cores, scrollTo: options.sheetScroll, back: { page = .firmware }) { id in
                 catalogItem = id
                 page = .catalogItem
             }

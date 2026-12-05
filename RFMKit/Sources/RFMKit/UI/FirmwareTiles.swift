@@ -110,7 +110,11 @@ public struct FeatureIcons: View {
     var size: CGFloat = 11
 
     public init(_ c: CoreInfo, details: [String: AvailableFirmware] = [:], pill: Bool = true, size: CGFloat = 11) {
-        features = FirmwareListing.features(c, details: details)
+        self.init(FirmwareListing.features(c, details: details), pill: pill, size: size)
+    }
+
+    public init(_ features: [FirmwareListing.Feature], pill: Bool = true, size: CGFloat = 11) {
+        self.features = features
         self.pill = pill
         self.size = size
     }
@@ -138,13 +142,18 @@ public struct FeatureIcons: View {
 /// the feature chips: a firmware list shows only the firmware that has every one picked
 public struct FeatureChips: View {
     @Binding var picked: Set<FirmwareListing.Feature>
+    let features: [FirmwareListing.Feature]
 
-    public init(picked: Binding<Set<FirmwareListing.Feature>>) { _picked = picked }
+    public init(picked: Binding<Set<FirmwareListing.Feature>>,
+                features: [FirmwareListing.Feature] = FirmwareListing.Feature.allCases) {
+        _picked = picked
+        self.features = features
+    }
 
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(FirmwareListing.Feature.allCases) { f in
+                ForEach(features) { f in
                     let on = picked.contains(f)
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) { if on { picked.remove(f) } else { picked.insert(f) } }

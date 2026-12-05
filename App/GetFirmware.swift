@@ -14,12 +14,18 @@ import UIKit
 struct GetFirmwarePage: View {
     let store: FirmwareStore
     let builtIn: [CoreInfo]
+    var installed: [CoreInfo] = []                      // every core here (an entry's features: its file's)
     var scrollTo: String?                               // ("footer": the page shown from its footer, screenshots)
     let back: () -> Void
     let open: (String) -> Void
 
     @AppStorage("getfirmware.filter") private var filter = Filter.all
     @State private var query = ""                       // the search box (name, id, author, category)
+    @State private var features: Set<FirmwareListing.Feature> = []   // the feature chips
+
+    private func featuresOf(_ e: AvailableFirmware) -> [FirmwareListing.Feature] {
+        FirmwareListing.features(e, installed: installed.first { $0.firmwareID == e.id }, details: store.details)
+    }
 
     enum Filter: String { case all, notInstalled, updated }
 
@@ -63,8 +69,10 @@ struct GetFirmwarePage: View {
         let all = store.list(builtIn: builtIn)
         let list = filtered(all).filter {
             FirmwareListing.matches([$0.name, $0.id, $0.author, $0.category], query: query)
+                && (features.isEmpty || features.isSubset(of: featuresOf($0)))
         }
-        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        let searching = !typed.isEmpty || !features.isEmpty
         let updates = store.updates(builtIn: builtIn)
         SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, back: back) {
             // (every update in one go, one after another: each the same install as its own Update button)
@@ -81,10 +89,13 @@ struct GetFirmwarePage: View {
             FirmwareSearchField(text: $query, prompt: "Search the catalog", scrollID: "search")
                 .padding(.top, 12)
                 .id("search")
+            FeatureChips(picked: $features, features: FirmwareListing.catalogFeatures)
+                .padding(.top, 8)
             SheetSectionTitle(filter == .notInstalled ? "Not installed" : filter == .updated ? "Newest releases first" : "Available",
                               top: 14)
             if list.isEmpty, !all.isEmpty, searching {
-                SheetNote("No firmware matches \u{201C}\(query.trimmingCharacters(in: .whitespaces))\u{201D}"
+                SheetNote((typed.isEmpty ? "No firmware has all of these"
+                           : "No firmware matches \u{201C}\(typed)\u{201D}" + (features.isEmpty ? "" : " with these"))
                           + (filter == .all ? "." : " here. Try All."))
             } else if list.isEmpty, !all.isEmpty {
                 SheetNote(filter == .notInstalled ? "Every firmware in the catalog is on this device." : "No firmware here.")
@@ -94,7 +105,7 @@ struct GetFirmwarePage: View {
             } else {
                 SheetList {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
-                        CatalogRow(item: e, state: store.state(e), progress: store.progress?.id == e.id ? store.progress : nil,
+                        CatalogRow(item: e, features: featuresOf(e), state: store.state(e), progress: store.progress?.id == e.id ? store.progress : nil,
                                    busy: store.progress != nil, divider: i < list.count - 1,
                                    open: { open(e.id) }, install: { Task { await store.install(e) } }, cancel: store.cancel)
                     }
@@ -284,6 +295,7 @@ extension CatalogDetailPage {
 /// a row of the list: the text opens the firmware's page, the button installs
 struct CatalogRow: View {
     let item: AvailableFirmware
+    var features: [FirmwareListing.Feature] = []
     let state: InstallState
     let progress: FirmwareStore.Progress?
     let busy: Bool
@@ -304,7 +316,7 @@ struct CatalogRow: View {
                         Text(item.displayName).font(RFMFonts.ui(15, 600)).foregroundStyle(Palette.sheetText).lineLimit(1)
                         Text(item.version).font(RFMFonts.ui(13, 500)).foregroundStyle(Palette.sheetMuted2).lineLimit(1)
                         if item.beta { BetaTag() }
-                        if item.isVirtual { FantasyTag() }
+                        FeatureIcons(features, pill: false, size: 11)
                     }
                     Text(CatalogText.byline(item)).font(RFMFonts.ui(12, 500)).foregroundStyle(Palette.sheetMuted)
                         .lineLimit(1)
@@ -317,6 +329,7 @@ struct CatalogRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(features.map(\.spoken).joined(separator: ", "))
             .accessibilityHint("Shows its details")
             CatalogAction(state: state, progress: progress, busy: busy, install: install, cancel: cancel)
         }

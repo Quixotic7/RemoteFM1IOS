@@ -136,6 +136,8 @@ public struct AvailableFirmware: Codable, Sendable, Hashable, Identifiable {
     public var beta = false
     /// a Fantasy CFW (the catalogs' "virtual"; the file's manifest is the authority once installed)
     public var isVirtual = false
+    /// (remotefm1.com's rfm1 "ain") audio in: 0 none or not said, 1 wants it, 2 needs it (the manifest's, once installed)
+    public var audioIn = 0
     public var downloads: [Download] = []   // the same version from each feed, the first tried first
     /// (the RemoteFM1FW releases) when this version was first released; nil: not known
     public var released: Date?
@@ -144,7 +146,7 @@ public struct AvailableFirmware: Codable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, version, author, category, summary, about, license, sourceURL, site, editor, image, repo, beta, isVirtual, downloads
-        case released, port
+        case released, port, audioIn
     }
 
     /// (a cache from an older build lacks the newer fields: those take their defaults)
@@ -161,6 +163,7 @@ public struct AvailableFirmware: Codable, Sendable, Hashable, Identifiable {
         isVirtual = (try? c.decodeIfPresent(Bool.self, forKey: .isVirtual)) ?? nil ?? false
         downloads = (try? c.decodeIfPresent([Download].self, forKey: .downloads)) ?? nil ?? []
         released = (try? c.decodeIfPresent(Date.self, forKey: .released)) ?? nil
+        audioIn = (try? c.decodeIfPresent(Int.self, forKey: .audioIn)) ?? nil ?? 0
     }
 
     public var size: Int { downloads.first { $0.size > 0 }?.size ?? 0 }
@@ -182,6 +185,7 @@ public struct AvailableFirmware: Codable, Sendable, Hashable, Identifiable {
         }
         if sameVersion && o.beta { beta = true }
         if o.isVirtual { isVirtual = true }
+        audioIn = max(audioIn, o.audioIn)
     }
 
     /// RemoteFM1FW's catalog entry's card text and image over what another feed said
@@ -310,7 +314,8 @@ public struct FeedSnapshot: Codable, Sendable, Equatable {
                 e.editor = f.editor ?? ""
                 e.repo = f.repo ?? ""
                 e.beta = f.beta ?? false
-                e.isVirtual = f.virtual ?? false
+                e.isVirtual = f.virtual ?? f.rfm1?.virtual ?? false
+                e.audioIn = ["wants": 1, "needs": 2][f.rfm1?.ain ?? ""] ?? 0
                 details[f.id] = e
                 guard let r = f.rfm1, let path = r.url ?? r.file, let url = URL(string: path, relativeTo: feed.url)?.absoluteURL
                 else { continue }
@@ -475,8 +480,9 @@ private struct SiteJSON: Decodable {
     }
 
     struct RFM1: Decodable {
-        var file, url, sha256, version, fileName, sourceUrl: String?
+        var file, url, sha256, version, fileName, sourceUrl, ain: String?
         var size: Int?
+        var virtual: Bool?
         var authors: [String]?
     }
 }

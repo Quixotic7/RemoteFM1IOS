@@ -61,9 +61,31 @@ public enum FirmwareListing {
             case .fantasy: c.isVirtual
             case .wideScreen: c.wideScreen
             case .files: !c.folders.isEmpty
-            case .editor: ManagerList.editor(for: c.firmwareID, details: details) != nil
-                || c.firmwareID == CoreCartTransport.firmwareID
+            case .editor: hasEditor(c.firmwareID, details: details)
             case .reader: ManagerList.hasReader(c.firmwareID, details: details)
+            }
+        }
+    }
+
+    static func hasEditor(_ id: String, details: [String: AvailableFirmware]) -> Bool {
+        ManagerList.editor(for: id, details: details) != nil || id == CoreCartTransport.firmwareID
+    }
+
+    /// the features Get firmware can tell before a firmware is installed (the catalogs don't say wide screen or files)
+    public static let catalogFeatures: [Feature] = [.audioIn, .fantasy, .editor, .reader]
+
+    /// a catalog entry's features: its installed file's when there is one (the manifest is the authority), else what
+    /// the catalogs say
+    public static func features(_ e: AvailableFirmware, installed: CoreInfo?,
+                                details: [String: AvailableFirmware] = [:]) -> [Feature] {
+        if let c = installed { return features(c, details: details) }
+        return catalogFeatures.filter { f in
+            switch f {
+            case .audioIn: e.audioIn > 0
+            case .fantasy: e.isVirtual
+            case .editor: hasEditor(e.id, details: details)
+            case .reader: ManagerList.hasReader(e.id, details: details)
+            case .wideScreen, .files: false
             }
         }
     }

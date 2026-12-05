@@ -181,4 +181,25 @@ final class FirmwareListingTests: XCTestCase {
         XCTAssertEqual(FirmwareListing.having(all, [.fantasy, .wideScreen]).map(\.id), ["rfm1:b"], "every one picked")
         XCTAssertEqual(FirmwareListing.having(all, [.audioIn, .files]), [])
     }
+
+    func testCatalogFeatures() throws {
+        let json = """
+        {"firmwares": [
+          {"id": "elasticat", "name": "Elasticat", "rfm1": {"file": "e.rfm1", "version": "1", "ain": "wants", "virtual": true}},
+          {"id": "viscera", "name": "Viscera", "rfm1": {"file": "v.rfm1", "version": "1", "ain": "needs"}},
+          {"id": "x0x", "name": "x0x", "rfm1": {"file": "x.rfm1", "version": "1"}}
+        ]}
+        """
+        let s = try FeedSnapshot.parse(Data(json.utf8), feed: .remotefm1)
+        let by = Dictionary(uniqueKeysWithValues: s.firmware.map { ($0.id, $0) })
+        XCTAssertEqual(by["elasticat"]?.audioIn, 1)
+        XCTAssertEqual(by["viscera"]?.audioIn, 2)
+        XCTAssertEqual(FirmwareListing.features(by["elasticat"]!, installed: nil), [.audioIn, .fantasy], "rfm1's virtual too")
+        XCTAssertEqual(FirmwareListing.features(by["x0x"]!, installed: nil), [.reader])
+        var c = core("rfm1:x0x", "x0x", "1", wasm: true)
+        c.wideScreen = true
+        XCTAssertEqual(FirmwareListing.features(by["x0x"]!, installed: c), [.wideScreen, .reader], "the installed file's")
+        let back = try JSONDecoder().decode(AvailableFirmware.self, from: JSONEncoder().encode(by["viscera"]!))
+        XCTAssertEqual(back.audioIn, 2, "kept in the cache")
+    }
 }
