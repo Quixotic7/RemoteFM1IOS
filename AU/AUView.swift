@@ -275,10 +275,10 @@ struct AUSheet: View {
             }
             dataRows(fromMain: false).padding(.top, 12)
             SheetSectionTitle("Built in")
-            FirmwareTileGrid(cores: builtIn, selected: model.status.coreKey) { model.select($0) }
+            FirmwareTileGrid(cores: builtIn, selected: model.status.coreKey, details: model.details) { model.select($0) }
             SheetSectionTitle("Imported")
             if !imported.isEmpty {
-                FirmwareTileGrid(cores: imported, selected: model.status.coreKey) { model.select($0) }
+                FirmwareTileGrid(cores: imported, selected: model.status.coreKey, details: model.details) { model.select($0) }
             }
             if model.fileGone {
                 SheetNote("\(model.status.coreName.isEmpty ? "This firmware" : model.status.coreName)'s file was deleted in "

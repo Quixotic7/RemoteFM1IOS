@@ -5,6 +5,10 @@
 //                testers); an older one still loads a state made with it, and shows while it is the one selected
 //   sorting      by name (the catalog's order), recently used (each firmware's last selection, UserDefaults by
 //                firmware id), or recently updated (the release date of its newest version, FirmwareStore.updated)
+//   features     (the owner, 2026-12-04) each tile shows what its firmware does beyond the FM-1's own, as small icons
+//                in its top-right corner: audio in, Fantasy CFW, a wide screen, your files, an editor, the screen
+//                reader; the Firmware page's chips
+//                show only the firmware that has every one picked
 
 import Foundation
 
@@ -19,6 +23,55 @@ public enum FirmwareListing {
             case .updated: "Recently updated"
             }
         }
+    }
+
+    /// what a firmware does beyond the FM-1's own (from its manifest; a built-in core has none)
+    public enum Feature: String, CaseIterable, Identifiable, Sendable {
+        case audioIn, fantasy, wideScreen, files, editor, reader
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .audioIn: "Audio in"
+            case .fantasy: "Fantasy"
+            case .wideScreen: "Wide screen"
+            case .files: "Uses files"
+            case .editor: "Editor"
+            case .reader: "Screen reader"
+            }
+        }
+        /// its words for VoiceOver
+        public var spoken: String {
+            switch self {
+            case .audioIn: "takes audio in"
+            case .fantasy: "Fantasy CFW"
+            case .wideScreen: "wide screen"
+            case .files: "uses your files"
+            case .editor: "has an editor"
+            case .reader: "screen reader"
+            }
+        }
+    }
+
+    /// the features this firmware has, in Feature's order. details: the catalogs' entries (FirmwareStore.details),
+    /// for the author's editor page
+    public static func features(_ c: CoreInfo, details: [String: AvailableFirmware] = [:]) -> [Feature] {
+        Feature.allCases.filter { f in
+            switch f {
+            case .audioIn: c.audioIn > 0
+            case .fantasy: c.isVirtual
+            case .wideScreen: c.wideScreen
+            case .files: !c.folders.isEmpty
+            case .editor: ManagerList.editor(for: c.firmwareID, details: details) != nil
+                || c.firmwareID == CoreCartTransport.firmwareID
+            case .reader: ManagerList.hasReader(c.firmwareID, details: details)
+            }
+        }
+    }
+
+    /// the cores that have every one of these features (none: all of them)
+    public static func having(_ cores: [CoreInfo], _ wanted: Set<Feature>,
+                              details: [String: AvailableFirmware] = [:]) -> [CoreInfo] {
+        wanted.isEmpty ? cores : cores.filter { wanted.isSubset(of: features($0, details: details)) }
     }
 
     static let usedKey = "firmware.lastUsed"
