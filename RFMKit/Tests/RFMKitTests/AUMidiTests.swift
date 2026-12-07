@@ -102,14 +102,16 @@ final class AUMidiTests: XCTestCase {
 
     func testSettingsDefaultsAndState() {
         let d = AUSettings()
-        XCTAssertEqual(d.keyChannel, .any)
+        XCTAssertEqual(d.keyChannel, .off, "since 1.2: notes straight to the firmware")
         XCTAssertEqual(d.transpose, 0)
-        XCTAssertFalse(d.keyNotesToFirmware)
         XCTAssertTrue(d.useLearnedMap)
         XCTAssertTrue(d.hostClock)
         XCTAssertEqual(AUSettings([:]), d, "a state without the keys: the defaults")
-        XCTAssertEqual(AUSettings(["notesPlayKeys": true, "transpose": 0, "keyNotesToFirmware": false]), d,
+        XCTAssertEqual(AUSettings(["notesPlayKeys": false, "transpose": 0, "keyNotesToFirmware": false]), d,
                        "a state from before the host clock: on")
+        XCTAssertEqual(AUSettings(["keyChannel": 0, "keyNotesToFirmware": true]).keyChannel, .off,
+                       "a key's notes also sent to the firmware (gone in 1.2): every note goes there")
+        XCTAssertEqual(AUSettings(["keyChannel": 3, "keyNotesToFirmware": false]).keyChannel, .channel(3))
         XCTAssertEqual(AUSettings(["notesPlayKeys": false]).keyChannel, .off, "an old \"notes play keys\" off")
         XCTAssertEqual(AUSettings(["notesPlayKeys": true]).keyChannel, .any)
         XCTAssertEqual(AUSettings(["keyChannel": 10, "notesPlayKeys": true]).keyChannel, .channel(10))
@@ -124,7 +126,6 @@ final class AUMidiTests: XCTestCase {
         XCTAssertEqual(s.dict["notesPlayKeys"] as? Bool, true, "an older build reads the keys on")
         XCTAssertEqual(AUSettings(s.dict), s)
         s.keyChannel = .off
-        s.keyNotesToFirmware = true
         s.hostClock = false
         s.transpose = -1
         XCTAssertEqual(AUSettings(s.dict), s)
@@ -133,9 +134,9 @@ final class AUMidiTests: XCTestCase {
         XCTAssertEqual(CoreState(dict)?.settings, s, "the settings in fullState")
     }
 
-    /// the switches reach the firmware: a key note (60) plays the keys and stays away from the firmware by default;
-    /// "...and reach the firmware" sends it too; with the keys off every note goes there, and with the keys on
-    /// channel 2 channel 1's notes do. Note 30 (no key) always goes there.
+    /// the switches reach the firmware: with the keys on any channel a key note (60) plays the keys and never reaches
+    /// the firmware too (it sounded twice: RemoteFM1FW issue 8); with the keys off (the default) every note goes there,
+    /// and with the keys on channel 2 channel 1's notes do. Note 30 (no key) always goes there.
     func testSwitchesReachTheFirmware() throws {
         let (au, log) = try makeAU(host: nil)
         render(au, count: 20)
@@ -146,18 +147,18 @@ final class AUMidiTests: XCTestCase {
             t += 20 * frames
             return log.items.contains { $0.bytes == [0x90, note, 100] } && log.items.contains { $0.bytes == [0x80, note, 0] }
         }
-        XCTAssertFalse(play(60), "a key note reached the firmware by default")
+        XCTAssertTrue(play(60), "by default every note goes to the firmware")
+        XCTAssertEqual(au.status().midiNotes, 0, "a note played a key with the keys off")
+        au.settings.keyChannel = .any
+        XCTAssertFalse(play(60), "a key note reached the firmware as well as the key")
         XCTAssertTrue(play(30))
         XCTAssertEqual(au.status().midiNotes, 1)
-        au.settings.keyNotesToFirmware = true
-        XCTAssertTrue(play(60), "...and reach the firmware: the key note too")
-        au.settings.keyNotesToFirmware = false
         au.settings.keyChannel = .off
         XCTAssertTrue(play(60), "notes don't play keys: every note to the firmware")
-        XCTAssertEqual(au.status().midiNotes, 2, "a note played a key with the keys off")
+        XCTAssertEqual(au.status().midiNotes, 1, "a note played a key with the keys off")
         au.settings.keyChannel = .channel(2)
         XCTAssertTrue(play(60), "keys on channel 2: a channel 1 note to the firmware")
-        XCTAssertEqual(au.status().midiNotes, 2)
+        XCTAssertEqual(au.status().midiNotes, 1)
     }
 
     // MARK: the host's clock

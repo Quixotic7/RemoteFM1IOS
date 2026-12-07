@@ -400,7 +400,7 @@ The owner's wish: in an AU host the firmware gets the MIDI (FIZZ drives each tra
 parameters), follows the host's clock and transport, and its MIDI out reaches the host.
 
 - **The switches** (the AU's sheet, MIDI; per instance in `AUSettings`, so in `fullState`): Keys from MIDI (Any, a
-  channel, Off), ...and reach the firmware's MIDI in (off), MIDI octave (0), Send the host's clock and transport
+  channel, Off: the default since 1.2), MIDI octave (0), Send the host's clock and transport
   (on), Use learned knobs (on). All but the clock as the app's; Off, every note goes to the core's `midi_in`
   (RFMEngine's host MIDI path, section 10).
 - **The host's clock.** Hosts don't send MIDI clock to instruments, so the render block reads `musicalContextBlock`

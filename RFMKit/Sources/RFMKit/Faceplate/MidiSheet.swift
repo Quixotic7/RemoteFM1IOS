@@ -28,22 +28,17 @@ func modeShort(_ m: MidiMode) -> String {
 /// reach the firmware too (dimmed when Off). Two rows of a SheetList
 public struct KeyChannelRows: View {
     let channel: AUSettings.KeyChannel
-    @Binding var toFirmware: Bool
     let open: () -> Void
 
     /// open: shows the Keys from MIDI page (the host's own page navigation)
-    public init(channel: AUSettings.KeyChannel, toFirmware: Binding<Bool>, open: @escaping () -> Void) {
+    public init(channel: AUSettings.KeyChannel, open: @escaping () -> Void) {
         self.channel = channel
-        _toFirmware = toFirmware
         self.open = open
     }
 
     public var body: some View {
         SheetRow("Keys from MIDI", value: channel.label, action: open)
             .accessibilityValue(channel.longLabel)
-        SheetToggle("...and reach the firmware's MIDI in", on: $toFirmware)
-            .disabled(channel == .off)
-            .opacity(channel == .off ? 0.45 : 1)
     }
 }
 
