@@ -28,7 +28,7 @@ final class TrsMidiTests: XCTestCase {
         rfme_set_clock(e, Int32(RFME_CLOCK_AUDIO))
         rfme_set_offline(e, 1)
         rfme_midi_out_enable(e, 1)
-        rfme_set_midi(e, Int32(RFME_KEYS_ANY), 0, 0, 1)     // (the keys on: TRS notes still go to the firmware)
+        rfme_set_midi(e, Int32(RFME_KEYS_ANY), 0, 1)     // (the keys on: TRS notes still go to the firmware)
         rfme_attach(e, 1)
         rfmc_start(link)
         var st = rfmc_status_t()

@@ -152,9 +152,10 @@ public struct AUSettings: Equatable, Sendable {
         }
     }
 
-    public var keyChannel = KeyChannel.any      // MIDI notes 53.. on it play the FM-1's keys; the rest go to the firmware
+    /// MIDI notes 53.. on it play the FM-1's keys; the rest go to the firmware's MIDI in. Off (the default since 1.2,
+    /// the owner 2026-12-07): every note goes straight to the firmware, with its velocity
+    public var keyChannel = KeyChannel.off
     public var transpose = 0                    // octaves, -2..2
-    public var keyNotesToFirmware = false       // the notes that played a key also go to the firmware's MIDI in
     public var useLearnedMap = true             // MIDI learn's knobs and buttons play (off: kept, their messages flow on)
     public var hostClock = true                 // the host's tempo and transport as MIDI clock to the firmware
     /// TOUCH (RemoteFM1 0.3.1+): the FM-1's keys' own velocity and pressure (poly aftertouch) to the firmware; off, or
@@ -176,8 +177,10 @@ public struct AUSettings: Equatable, Sendable {
         } else if let old = (d?["notesPlayKeys"] as? NSNumber)?.boolValue {
             keyChannel = old ? .any : .off              // (saved before the channel choice)
         }
+        // (before 1.2 a key's note could also go to the firmware, and it sounded twice; who asked for that wanted the
+        // notes at the firmware: they all go there now)
+        if (d?["keyNotesToFirmware"] as? NSNumber)?.boolValue == true { keyChannel = .off }
         transpose = max(-2, min(2, (d?["transpose"] as? NSNumber)?.intValue ?? 0))
-        keyNotesToFirmware = (d?["keyNotesToFirmware"] as? NSNumber)?.boolValue ?? false
         useLearnedMap = (d?["useLearnedMap"] as? NSNumber)?.boolValue ?? true
         hostClock = (d?["hostClock"] as? NSNumber)?.boolValue ?? true
         keyTouch = (d?["keyTouch"] as? NSNumber)?.boolValue ?? true
@@ -187,7 +190,7 @@ public struct AUSettings: Equatable, Sendable {
     /// (notesPlayKeys too, for an older build reading it)
     var dict: [String: Any] {
         ["keyChannel": Int(keyChannel.engineValue), "notesPlayKeys": notesPlayKeys, "transpose": transpose,
-         "keyNotesToFirmware": keyNotesToFirmware, "useLearnedMap": useLearnedMap, "hostClock": hostClock,
+         "useLearnedMap": useLearnedMap, "hostClock": hostClock,
          "keyTouch": keyTouch, "buttonNames": buttonNames]
     }
 }

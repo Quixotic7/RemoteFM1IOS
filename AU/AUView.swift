@@ -194,9 +194,7 @@ struct AUSheet: View {
         return VStack(spacing: 0) {
             SheetSectionTitle("MIDI").id("midi")
             SheetList {
-                KeyChannelRows(channel: s.keyChannel,
-                               toFirmware: Binding(get: { s.keyNotesToFirmware },
-                                                   set: { v in set { $0.keyNotesToFirmware = v } })) {
+                KeyChannelRows(channel: s.keyChannel) {
                     model.page = .keyChannel
                 }
                 SheetStepper("MIDI octave", value: Binding(get: { s.transpose }, set: { v in set { $0.transpose = v } }),

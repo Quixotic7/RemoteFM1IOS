@@ -212,7 +212,7 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
     int8_t noteKey[16][128];
     uint32_t inRing[kInRing] = {};
     uint32_t inR = 0, inW = 0;
-    std::atomic<int> keyChannel{RFME_KEYS_ANY}, transpose{0}, keyNotesToFw{0};
+    std::atomic<int> keyChannel{RFME_KEYS_ANY}, transpose{0};
     std::atomic<bool> mapOn{true};
     bool mapWasOn = true;                   // (the core thread's) mapOn as syncMap last saw it
     std::atomic<int> midiOutOn{0};
@@ -592,8 +592,8 @@ struct rfme final : rfm::HostParams::Panel, rfm::MoveTarget {
             }
             pushKeys();
         }
-        if (!keyNote || keyNotesToFw.load(std::memory_order_relaxed))
-            toFirmware(d, n);
+        if (!keyNote)                                   // (a key's note: the key plays it, never the firmware's MIDI
+            toFirmware(d, n);                           // in as well, or it sounds twice: RemoteFM1FW issue 8)
     }
 
     // ---- host parameters (the clock's thread)
@@ -1628,12 +1628,11 @@ uint32_t rfme_latency(rfme_t *e, double rate, uint32_t buffer)
 
 void rfme_set_offline(rfme_t *e, int on) { e->offline.store(on != 0); }
 
-void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int key_notes_to_firmware, int use_map)
+void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int use_map)
 {
     e->keyChannel.store(key_channel < RFME_KEYS_OFF || key_channel > 16 ? RFME_KEYS_OFF : key_channel);
     e->mapOn.store(use_map != 0);
     e->transpose.store(transpose < -2 ? -2 : transpose > 2 ? 2 : transpose);
-    e->keyNotesToFw.store(key_notes_to_firmware != 0);
 }
 
 void rfme_midi_out_enable(rfme_t *e, int on) { e->midiOutOn.store(on <= 0 ? 0 : on >= 2 ? 2 : 1); }

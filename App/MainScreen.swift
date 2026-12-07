@@ -1352,7 +1352,7 @@ struct MainScreen: View {
             SheetSectionTitle("MIDI")
             SheetList {
                 SheetRow("MIDI input", value: MidiInputList.value(midi.input)) { midiScroll = nil; page = .midiInput }
-                KeyChannelRows(channel: player.midiSettings.keyChannel, toFirmware: m.keyNotesToFirmware) {
+                KeyChannelRows(channel: player.midiSettings.keyChannel) {
                     midiScroll = nil
                     page = .keyChannel
                 }

@@ -490,7 +490,7 @@ public final class RFMAudioUnit: RFMAudioUnitBase, @unchecked Sendable {
 
     private func applySettingsLocked() {
         let m = settings_
-        rfme_set_midi(e, m.keyChannel.engineValue, Int32(m.transpose), m.keyNotesToFirmware ? 1 : 0, m.useLearnedMap ? 1 : 0)
+        rfme_set_midi(e, m.keyChannel.engineValue, Int32(m.transpose), m.useLearnedMap ? 1 : 0)
         rfmk_set_host_clock(kernel, settings_.hostClock ? 1 : 0)
         if let link { rfmc_set_key_touch(link, m.keyTouchFlags) }
         rfme_set_button_names(e, m.buttonNames ? 1 : 0)

@@ -135,11 +135,11 @@ void rfme_set_workgroup(rfme_t *e, void *os_workgroup);
 // AVAudioEngine's outputNode.audioUnit) to rfme_set_workgroup; 1: it had one
 int rfme_use_output_workgroup(rfme_t *e, void *audio_unit);
 // (any thread) FM1VST's settings: the channel whose notes play the keys (RFME_KEYS_ANY, the default; 1..16; or
-// RFME_KEYS_OFF: notes on other channels go to the firmware's midi_in), transpose -2..2 octaves (0), key notes also
-// to the firmware (0), and the learned map on (1; off: it is kept, mapped messages flow on as if unmapped, learn
-// still works)
+// RFME_KEYS_OFF: notes on other channels go to the firmware's midi_in; a note that plays a key never does, so no note
+// reaches the firmware twice), transpose -2..2 octaves (0), and the learned map on (1; off: it is kept, mapped
+// messages flow on as if unmapped, learn still works)
 enum { RFME_KEYS_OFF = -1, RFME_KEYS_ANY = 0 };
-void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int key_notes_to_firmware, int use_map);
+void rfme_set_midi(rfme_t *e, int key_channel, int transpose, int use_map);
 // the core's MIDI out kept for rfme_midi_out_take (1: the AU has a MIDI output, kept while the audio ring is made;
 // 2: kept on every clock (the app's web managers); 0: counted and dropped)
 void rfme_midi_out_enable(rfme_t *e, int on);
