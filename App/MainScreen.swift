@@ -155,6 +155,8 @@ struct MainScreen: View {
     @State private var cartBack: AppSheetPage = .settings   // where the cartridge page goes back to
     @State private var inputNote = ""                  // (ain1) why the input couldn't be turned on
     @State private var updateNotice: UpdateNotice?      // the launch notice (a newer build, firmware updates)
+    @State private var firmwareUpdate: FirmwareUpdatePrompt?   // a newer version of the firmware just started
+    @State private var launchChecked = false            // (the launch notice decided: the firmware prompt waits for it)
     @State private var readerOpen = false              // the manager layer shows the screen reader, not the editor
     @State private var showManager = false             // (section 18 step 5) the firmware's own web manager
     @State private var askReset = false                 // Start fresh… asked inline (the Firmware page)
@@ -390,6 +392,15 @@ struct MainScreen: View {
         } message: { n in
             Text(n.message(current: Self.appBuild))
         }
+        .alert(firmwareUpdate?.title ?? "", isPresented: Binding(get: { firmwareUpdate != nil && updateNotice == nil },
+                                                                 set: { if !$0 { firmwareUpdate = nil } }),
+               presenting: firmwareUpdate) { u in
+            Button("Download") { downloadUpdate(u) }
+            Button("Not now", role: .cancel) { u.skip(); firmwareUpdate = nil }
+        } message: { u in
+            Text(u.message)
+        }
+        .onChange(of: player.selected) { _, _ in Task { await checkFirmwareUpdate() } }
         .task { await catalog.loadVersions(maxAge: 86_400) }     // (the release dates: sorting by Recently updated)
         .onChange(of: ui.page) { _, _ in saveView() }
         .onChange(of: ui.deck) { _, _ in saveView() }
@@ -721,6 +732,8 @@ struct MainScreen: View {
     /// shows it anyway, its dismissal forgotten)
     private func checkUpdates() async {
         let force = ProcessInfo.processInfo.arguments.contains("-updatenotice")
+        // (then the running firmware's update prompt, unless this notice shows)
+        defer { launchChecked = true; if updateNotice == nil { Task { await checkFirmwareUpdate() } } }
         guard force || ProcessInfo.processInfo.arguments.dropFirst().allSatisfy({ !$0.hasPrefix("-") }) else { return }
         // (a newer TestFlight build: told only in TestFlight and Xcode copies, never the App Store's)
         let dist = await AppDistribution.current()
@@ -733,6 +746,31 @@ struct MainScreen: View {
         guard let n = UpdateNotice.make(build: Self.appBuild, latest: await latest, updates: ups),
               force || !n.dismissed() else { return }
         updateNotice = n
+    }
+
+    /// the firmware just started (or running at launch, after the launch notice): a newer version in Get firmware
+    /// asks once (not for launches with options, as the launch notice; -updateprompt asks anyway, "Not now" ignored)
+    private func checkFirmwareUpdate() async {
+        let force = ProcessInfo.processInfo.arguments.contains("-updateprompt")
+        guard force || ProcessInfo.processInfo.arguments.dropFirst().allSatisfy({ !$0.hasPrefix("-") }) else { return }
+        guard launchChecked, updateNotice == nil, firmwareUpdate == nil, let c = player.current else { return }
+        await catalog.refreshIfOlder(than: 86_400)
+        guard player.current?.id == c.id, catalog.progress == nil,
+              let u = FirmwareUpdatePrompt.make(running: c, available: catalog.available, files: library.files,
+                                                builtIn: builtIn),
+              force || !u.skipped() else { return }
+        firmwareUpdate = u
+    }
+
+    /// Download: its Get firmware page (the progress shows there), the download started. The new version takes over
+    /// from the running one when it is in (RemoteFM1App: willReplace, a safety copy first)
+    private func downloadUpdate(_ u: FirmwareUpdatePrompt) {
+        firmwareUpdate = nil
+        guard let e = catalog.available.first(where: { $0.id == u.id }) else { return }
+        catalogItem = u.id
+        page = .catalogItem
+        withAnimation(.easeInOut(duration: 0.28)) { ui.sheetOpen = true }
+        Task { await catalog.install(e) }
     }
 
     private func closeNotice() {

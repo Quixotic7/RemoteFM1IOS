@@ -839,6 +839,10 @@ Host-only `.rfm1` firmwares (FM1VST docs/VIRTUAL-CARTS.md): `"virtual": true`, u
   GitHub: set `build` when a build reaches testers) or RemoteFM1's own firmware has an update (not the other firmware's); Open TestFlight / Get firmware /
   Close. Closed, it stays away until the set changes (UpdateNotice). Not for launches with options; -updatenotice
   forces it.
+- **Firmware update prompt (standalone app, 2026-12-11):** when a firmware starts (or runs at launch, after the
+  launch notice) and Get firmware has a newer version of it, an alert: Download (its Get firmware page, the update
+  started; the new version takes over, a safety copy first) or Not now (remembered for that version). Not in the AU.
+  Not for launches with options; -updateprompt forces it (FirmwareUpdatePrompt).
 
 ## 22. Live audio input for .rfm1, ain1 (2026-11-02)
 
