@@ -70,7 +70,7 @@ PHONE_SHOTS=(
     # the Firmware page's roulette just after a spin of Downloaded (DEBUG -roulette spin|down)
     "phone-firmware-roulette@7|-source phone -view full -roulette down -orientation portrait"
     # PLAN.md section 18: Reset firmware… asked; the Safety copies page (DEBUG -safetydemo: made-up copies)
-    "phone-firmware-reset|-source phone -view full -sheetpage firmware -sheetscroll reset -askreset -orientation portrait"
+    "phone-firmware-reset|-source phone -view full -sheetpage playing -sheetscroll reset -askreset -orientation portrait"
     "phone-safety-copies|-source phone -view full -sheetpage safetycopies -safetydemo -orientation portrait"
     # section 18 step 2: the States page (DEBUG -statesdemo: made-up states, one of another version; -statessave: Save as… open)
     "phone-states|-source phone -view full -sheetpage states -statesdemo -orientation portrait"

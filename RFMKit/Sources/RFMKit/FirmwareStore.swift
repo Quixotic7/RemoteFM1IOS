@@ -145,6 +145,16 @@ public final class FirmwareStore {
     public private(set) var report: [String] = []
     /// the download running
     public private(set) var progress: Progress?
+    /// Install all, Update all: several installs, one after another (kept here: it goes on with the page closed)
+    public struct Batch: Equatable, Sendable {
+        public var total: Int
+        public var done = 0, failed = 0
+        public var updating: Bool
+    }
+    public private(set) var batch: Batch?
+    @ObservationIgnored private var stopping = false
+    /// an install runs, or the next of several is about to
+    public var busy: Bool { progress != nil || batch != nil }
     /// the last install's result, and its error
     public private(set) var message = ""
     public private(set) var failure = ""
@@ -322,6 +332,41 @@ public final class FirmwareStore {
         task = nil
         progress = nil
         return got
+    }
+
+    /// each of these installed in turn, as its own Install button would. One that fails doesn't stop the rest; three
+    /// in a row do (no connection). The message says how many came in
+    public func installAll(_ list: [AvailableFirmware], updating: Bool = false) async {
+        guard batch == nil, !list.isEmpty else { return }
+        stopping = false
+        var b = Batch(total: list.count, updating: updating)
+        batch = b
+        var inARow = 0, why = ""
+        for e in list {
+            while progress != nil, !stopping { try? await Task.sleep(for: .milliseconds(200)) }   // (another's install)
+            if stopping { break }
+            if await install(e) != nil {
+                b.done += 1
+                inARow = 0
+            } else if !stopping {
+                b.failed += 1
+                inARow += 1
+                why = failure
+            }
+            batch = b
+            if inARow == 3 { break }
+        }
+        batch = nil
+        let verb = updating ? "Updated" : "Installed"
+        message = b.done == b.total ? "\(verb) \(b.done) firmware." : "\(verb) \(b.done) of \(b.total) firmware."
+        failure = b.failed == 0 ? "" : "\(b.failed) didn't install. " + why
+        log.info("batch: \(self.message, privacy: .public) \(self.failure, privacy: .public)")
+    }
+
+    /// the batch stopped, and the download it is at
+    public func stopAll() {
+        stopping = true
+        cancel()
     }
 
     /// the running download stopped (nothing is added)

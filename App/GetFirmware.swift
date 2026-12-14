@@ -15,13 +15,17 @@ struct GetFirmwarePage: View {
     let store: FirmwareStore
     let builtIn: [CoreInfo]
     var installed: [CoreInfo] = []                      // every core here (an entry's features: its file's)
+    // (the caller's: a firmware's page and back, or the sheet closed and opened, leaves the list as it was)
+    @Binding var query: String                          // the search box (name, id, author, category)
+    @Binding var features: Set<FirmwareListing.Feature>   // the feature chips
+    let place: SheetPlace                               // how far it is scrolled
+    var oldVersions = 0                                 // files a newer version here replaces
+    var cleanUp: () -> Void = {}                        // ... removed, their memory kept with the newest
     var scrollTo: String?                               // ("footer": the page shown from its footer, screenshots)
     let back: () -> Void
     let open: (String) -> Void
 
     @AppStorage("getfirmware.filter") private var filter = Filter.all
-    @State private var query = ""                       // the search box (name, id, author, category)
-    @State private var features: Set<FirmwareListing.Feature> = []   // the feature chips
 
     private func featuresOf(_ e: AvailableFirmware) -> [FirmwareListing.Feature] {
         FirmwareListing.features(e, installed: installed.first { $0.firmwareID == e.id }, details: store.details)
@@ -46,23 +50,25 @@ struct GetFirmwarePage: View {
         }
     }
 
-    @State private var updatingAll = false
-    @State private var stopAll = false
-    @State private var updateDone = 0
-    @State private var updateTotal = 0
+    @State private var asking = Ask.nothing
+    private enum Ask { case nothing, installAll, cleanUp }
 
-    /// each update installed in turn (stopped by a tap; a failure doesn't stop the rest: Get firmware's notes say it)
-    private func updateAll(_ list: [AvailableFirmware]) async {
-        updatingAll = true
-        stopAll = false
-        updateTotal = list.count
-        updateDone = 0
-        for e in list {
-            if stopAll { break }
-            _ = await store.install(e)
-            updateDone += 1
+    /// Install all: what the list shows and isn't here yet, its size asked first
+    @ViewBuilder private func installAllAsk(_ new: [AvailableFirmware]) -> some View {
+        let size = new.reduce(0) { $0 + $1.size }
+        let free = (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage ?? .max
+        if free < Int64(size) + 200_000_000 {
+            SheetNote("\(new.count) firmware need \(CatalogText.size(size)). This \(UIDevice.current.model) has "
+                      + "\(CatalogText.size(Int(free))) free.", color: .orange)
+        } else {
+            SheetConfirm("Install \(new.count) firmware? \(CatalogText.size(size)).", action: "Install", removes: false,
+                     cancel: { withAnimation { asking = .nothing } },
+                     confirm: {
+                         withAnimation { asking = .nothing }
+                         Task { await store.installAll(new) }
+                     })
         }
-        updatingAll = false
     }
 
     var body: some View {
@@ -74,13 +80,29 @@ struct GetFirmwarePage: View {
         let typed = query.trimmingCharacters(in: .whitespaces)
         let searching = !typed.isEmpty || !features.isEmpty
         let updates = store.updates(builtIn: builtIn)
-        SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, back: back) {
-            // (every update in one go, one after another: each the same install as its own Update button)
-            if !updates.isEmpty || updatingAll {
-                SheetButton(updatingAll ? "Updating \(updateDone + 1) of \(updateTotal)… (tap to stop)"
-                            : "Update all (\(updates.count))", accent: !updatingAll) {
-                    if updatingAll { stopAll = true; store.cancel() } else { Task { await updateAll(updates) } }
+        let new = list.filter { if case .notInstalled = store.state($0) { true } else { false } }
+        SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, place: place, back: back) {
+            // (several in one go, one after another: each the same install as its own button)
+            if let b = store.batch {
+                SheetButton("\(b.updating ? "Updating" : "Installing") \(min(b.total, b.done + b.failed + 1)) of \(b.total)… (tap to stop)") {
+                    store.stopAll()
                 }
+                .padding(.top, 12)
+            } else if asking == .cleanUp {
+                SheetConfirm("Remove \(oldVersions) old version\(oldVersions == 1 ? "" : "s")? States and sounds are kept.",
+                             action: "Remove", cancel: { withAnimation { asking = .nothing } },
+                             confirm: { withAnimation { asking = .nothing; cleanUp() } })
+                    .padding(.top, 12)
+            } else if !updates.isEmpty || oldVersions > 0 {
+                HStack(spacing: 8) {
+                    if !updates.isEmpty {
+                        SheetButton("Update all (\(updates.count))", accent: true) { Task { await store.installAll(updates, updating: true) } }
+                    }
+                    if oldVersions > 0 {
+                        SheetButton("Clean up old versions (\(oldVersions))") { withAnimation { asking = .cleanUp } }
+                    }
+                }
+                .disabled(store.busy)
                 .padding(.top, 12)
             }
             ChipPicker([(Filter.all, "All"), (.notInstalled, "Not installed"), (.updated, "Recently updated")],
@@ -93,6 +115,17 @@ struct GetFirmwarePage: View {
                 .padding(.top, 8)
             SheetSectionTitle(filter == .notInstalled ? "Not installed" : filter == .updated ? "Newest releases first" : "Available",
                               top: 14)
+                .overlay(alignment: .bottomTrailing) {
+                    if !new.isEmpty, !store.busy, asking != .installAll {
+                        Button { withAnimation { asking = .installAll } } label: {
+                            Text("Install all (\(new.count))").font(RFMFonts.ui(14, 700)).foregroundStyle(Palette.sheetAccent)
+                                .padding(.horizontal, 6).frame(height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            if asking == .installAll, !new.isEmpty, !store.busy { installAllAsk(new).padding(.bottom, 10) }
             if list.isEmpty, !all.isEmpty, searching {
                 SheetNote((typed.isEmpty ? "No firmware has all of these"
                            : "No firmware matches \u{201C}\(typed)\u{201D}" + (features.isEmpty ? "" : " with these"))
@@ -103,11 +136,15 @@ struct GetFirmwarePage: View {
                 SheetNote(store.checking ? "Getting the list…" : store.problem.isEmpty ? "No firmware to download yet." : store.problem,
                           color: store.problem.isEmpty || store.checking ? Palette.sheetMuted : .orange)
             } else {
+                // (lazy: some 300 rows built at once held the page up for a second each time it came back. Rows all of
+                // one height, so the page finds its place again before the rows above it exist)
                 SheetList {
+                    LazyVStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
                         CatalogRow(item: e, features: featuresOf(e), state: store.state(e), progress: store.progress?.id == e.id ? store.progress : nil,
-                                   busy: store.progress != nil, divider: i < list.count - 1,
+                                   busy: store.busy, divider: i < list.count - 1,
                                    open: { open(e.id) }, install: { Task { await store.install(e) } }, cancel: store.cancel)
+                    }
                     }
                 }
             }
@@ -189,13 +226,13 @@ struct CatalogDetailPage: View {
                         switch state {
                         case .notInstalled:
                             SheetButton("Install · \(CatalogText.size(e.size))", accent: true) { Task { await store.install(e) } }
-                                .disabled(store.progress != nil)
+                                .disabled(store.busy)
                         case .update(let v):
                             let rebuild = FirmwareVersion.compare(v, e.version) == .orderedSame
                             SheetButton(rebuild ? "Get the new build" : "Update to \(e.version)", accent: true) {
                                 Task { await store.install(e) }
                             }
-                            .disabled(store.progress != nil)
+                            .disabled(store.busy)
                             Text(rebuild ? "\(v) is here, an older build" : "\(v) is here")
                                 .font(RFMFonts.ui(13, 500)).foregroundStyle(Palette.sheetMuted2)
                         case .installed(let v):
@@ -257,7 +294,7 @@ extension CatalogDetailPage {
                              divider: i < others.count - 1, chevron: false) {
                         if let f { play(f.key) } else { Task { await store.install(o) } }
                     }
-                    .disabled(store.progress != nil)
+                    .disabled(store.busy)
                 }
             }
             SheetNote("For a state made with an older version. Installing one keeps the version here; they share the "
@@ -334,7 +371,7 @@ struct CatalogRow: View {
             CatalogAction(state: state, progress: progress, busy: busy, install: install, cancel: cancel)
         }
         .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
-        .frame(minHeight: 76)
+        .frame(height: 78)
         .overlay(alignment: .bottom) { if divider { Palette.sheetLine.frame(height: 1) } }
     }
 }

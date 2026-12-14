@@ -498,6 +498,38 @@ final class FirmwareStoreTests: XCTestCase {
         XCTAssertEqual(r2?.keepFlash, true)
     }
 
+    /// Install all: one that fails doesn't stop the rest; a file checked before isn't read again
+    func testInstallAll() async throws {
+        let lib = library()
+        lib.sync()
+        let t = try transport()
+        let s = store(lib, t)
+        let ain = try fixture("ain_cart.rfm1")
+        let a = URL(string: "https://a.test/amb-1.3.rfm1")!, b = URL(string: "https://a.test/ain-1.rfm1")!
+        t.files = [a: try amb, b: ain]
+        let list = [entry("amb", version: "1.3", sha: Self.ambSHA, size: 214_629, urls: [a.absoluteString]),
+                    entry("gone", version: "1.0", sha: "", size: 0, urls: ["https://a.test/gone-1.0.rfm1"]),
+                    entry("ain", version: "1.0", sha: "", size: 0, urls: [b.absoluteString])]
+        await s.installAll(list)
+        XCTAssertNil(s.batch)
+        XCTAssertFalse(s.busy)
+        XCTAssertEqual(lib.files.filter { $0.error == nil }.count, 2)
+        XCTAssertEqual(s.message, "Installed 2 of 3 firmware.")
+        XCTAssertTrue(s.failure.hasPrefix("1 didn't install."), s.failure)
+        XCTAssertEqual(lib.lastChecks, 1, "only the new file was read")
+        let before = lib.files
+        lib.sync()
+        XCTAssertEqual(lib.lastChecks, 0)
+        let again = library()                                   // (the next launch)
+        again.sync()
+        XCTAssertEqual(again.lastChecks, 0)
+        XCTAssertEqual(again.files, before)
+        // no connection: it gives up after three
+        t.fail = .notConnectedToInternet
+        await s.installAll((1...9).map { entry("x\($0)", version: "1.0", sha: "", size: 0, urls: ["https://a.test/x\($0).rfm1"]) })
+        XCTAssertTrue(s.failure.hasPrefix("3 didn't install."), s.failure)
+    }
+
     func testCancel() async throws {
         let lib = library()
         lib.sync()

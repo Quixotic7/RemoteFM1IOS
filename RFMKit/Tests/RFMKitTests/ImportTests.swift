@@ -63,7 +63,7 @@ final class ImportTests: XCTestCase {
         // the mirror: the valid file only, by hash, and the index
         let mirror = root.appendingPathComponent("mirror")
         let names = try FileManager.default.contentsOfDirectory(atPath: mirror.path).sorted()
-        XCTAssertEqual(names, ["\(amb.sha256).rfm1", "index.json"])
+        XCTAssertEqual(names, ["\(amb.sha256).rfm1", "checked.json", "index.json"])
         let index = try JSONSerialization.jsonObject(with: Data(contentsOf: mirror.appendingPathComponent("index.json"))) as? [String: Any]
         let first = try XCTUnwrap((index?["firmware"] as? [[String: Any]])?.first)
         XCTAssertEqual(first["sha256"] as? String, amb.sha256)
@@ -84,7 +84,7 @@ final class ImportTests: XCTestCase {
         // a delete: gone from the folder, the mirror and the index
         lib.delete(amb)
         XCTAssertEqual(lib.files.map(\.file), ["broken.rfm1"])
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mirror.path), ["index.json"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mirror.path).sorted(), ["checked.json", "index.json"])
         XCTAssertEqual(FirmwareCatalog.shared.cores().count, 0)
     }
 

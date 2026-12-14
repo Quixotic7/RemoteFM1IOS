@@ -318,4 +318,31 @@ final class FlashHistoryTests: XCTestCase {
         p.adoptBuiltInFlash(info, to: url)
         XCTAssertEqual(FlashFile.read(url, expectedSize: 0).data, Data([1, 2, 3, 4]))
     }
+
+    /// Clean up: an old version's memory goes to the one that replaces it when that keeps its own, unless that one was
+    /// played since; a safety copy of what was there
+    @MainActor
+    func testOldVersionsMemoryIsCarried() throws {
+        let flash = FileManager.default.temporaryDirectory.appendingPathComponent("rfm-carry-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: flash, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: flash) }
+        let suite = "rfm-carry-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let p = CorePlayer(link: nil, slotsDir: "/nonexistent", flashDir: flash, midiDefaults: d)
+        defer { p.stop() }
+        let from = p.flashURL("old"), to = p.flashURL("new")
+        let mine = Data([1, 2, 3, 4]), other = Data([5, 6, 7, 8])
+        try FlashFile.write(mine, to: from, firmwareID: "synth", version: "1.0")
+        p.carryMemory(from: "old", to: "new")
+        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, mine)
+        XCTAssertEqual(FlashFile.meta(to)?.version, "1.0", "(the boot sees a version change)")
+        try FlashFile.write(other, to: to, firmwareID: "synth", version: "2.0", now: Date().addingTimeInterval(60))
+        p.carryMemory(from: "old", to: "new")
+        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, other, "played since: its own stays")
+        try FlashFile.write(mine, to: from, firmwareID: "synth", version: "1.0", now: Date().addingTimeInterval(120))
+        p.carryMemory(from: "old", to: "new")
+        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, mine)
+        XCTAssertTrue(p.history.list("new").contains { $0.sha256 == FlashFile.sha256(other) }, "what it replaced is a safety copy")
+    }
 }
