@@ -87,7 +87,8 @@ screen, the test pattern and the AU test).
 
 ## Build
 
-    git submodule update --init vendor/RemoteFM1 vendor/FM1VST vendor/FIZZ vendor/saadet vendor/fm1-base vendor/boardwalk
+    git submodule update --init vendor/RemoteFM1 vendor/FM1VST vendor/FIZZ vendor/saadet vendor/fm1-base vendor/boardwalk \
+        vendor/rfm1cs-abletonmove
     git -C vendor/boardwalk submodule update --init base
     git -C vendor/FM1VST submodule update --init cores/ChoralRootFM1 cores/melodee
     git -C vendor/FM1VST submodule update --init --recursive cores/Felucca
