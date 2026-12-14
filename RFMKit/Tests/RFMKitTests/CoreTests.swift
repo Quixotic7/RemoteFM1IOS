@@ -346,7 +346,7 @@ final class CoreTests: XCTestCase {
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("boardwalk", &i), 1)
         XCTAssertEqual(RemoteController.string(i.name), "Boardwalk")
-        XCTAssertEqual(RemoteController.string(i.version), "0.9.2")
+        XCTAssertEqual(RemoteController.string(i.version), "0.9.3")
         let url = RemoteController.string(i.source_url)
         XCTAssertTrue(url.hasPrefix("https://github.com/charlesvestal/fm1-boardwalk@") && url.count == 47 + 40, url)
         let credits = CorePlayer.credits("boardwalk")

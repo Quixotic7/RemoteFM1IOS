@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The Boardwalk core: Boardwalk (https://github.com/charlesvestal/fm1-boardwalk, the vendor/boardwalk submodule at
- * v0.9.2, by Charles Vestal; MPL-2.0, with its base/ = fm1-base at 3ae2a65), built with FM1VST's fm1-base glue
+ * v0.9.3, by Charles Vestal; MPL-2.0, with its base/ = fm1-base at 97bb325), built with FM1VST's fm1-base glue
  * (core-glue/fm1base, core-glue/plat/plat_glue.h) as core_amb.c is.
  *
  * The sources are those of Boardwalk's host simulator (./build.sh --host: base/tools/build.py build_host): base's
