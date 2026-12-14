@@ -1058,7 +1058,7 @@ public final class CorePlayer {
         let fid = info?.firmwareID ?? id, version = info?.version ?? ""
         io.async {
             do {
-                try FlashFile.write(data, to: url, firmwareID: fid, version: version)
+                try FlashFile.write(data, to: url, firmwareID: fid, version: version, now: FlashFile.changed(data, at: url))
                 history.record(data, firmwareID: fid, version: version, reason: .rolling)
             } catch { log.error("flash: \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)") }
         }

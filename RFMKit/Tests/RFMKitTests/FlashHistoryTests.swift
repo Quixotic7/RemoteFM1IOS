@@ -374,6 +374,10 @@ final class FlashHistoryTests: XCTestCase {
         try FlashFile.write(sparse, to: mine, firmwareID: "synth", version: "2.0", now: Date().addingTimeInterval(90))
         p.takeNewestMemory(core("3.0", imported: true))
         XCTAssertEqual(read(theirs), sparse)
+        // saved again unchanged: it keeps its date, so a look at one doesn't make it the latest
+        let was = try XCTUnwrap(FlashFile.meta(mine)?.date)
+        XCTAssertEqual(FlashFile.changed(sparse, at: mine).timeIntervalSince(was), 0, accuracy: 0.001)
+        XCTAssertGreaterThan(abs(FlashFile.changed(bytes(7), at: mine).timeIntervalSince(was)), 30)
         // Start fresh on the download: the built-in one's doesn't come back
         try write(5, mine, "2.0", ago: 0)
         FlashFile.remove(theirs)

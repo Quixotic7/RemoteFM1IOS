@@ -100,6 +100,13 @@ public enum FlashFile {
         (try? Data(contentsOf: metaURL(url))).flatMap { try? decoder.decode(Meta.self, from: $0) }
     }
 
+    /// when the memory `data` was made: the file's date while it holds the same bytes, else now. (Leaving a firmware
+    /// saves it, changed or not; a look at an older version must not make its memory the one written last)
+    static func changed(_ data: Data, at url: URL, now: Date = Date()) -> Date {
+        guard let m = meta(url), m.size == data.count, m.sha256 == sha256(data) else { return now }
+        return m.date
+    }
+
     public static func writeMeta(_ m: Meta, for url: URL) throws {
         try encoder.encode(m).write(to: metaURL(url), options: .atomic)
     }
