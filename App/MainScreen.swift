@@ -119,6 +119,7 @@ enum AppSheetPage: String {
     case firmware, getFirmware = "getfirmware", catalogItem = "catalogitem", midi, midiInput = "midiinput", settings, install, cart
     case keyChannel = "keychannel", midiMode = "midimode", safetyCopies = "safetycopies"
     case states, transfer, recording
+    case playing                                        // the playing firmware's own page (Firmware is the list)
 }
 
 struct MainScreen: View {
@@ -139,6 +140,15 @@ struct MainScreen: View {
     /// the Firmware page's search box (by name; not kept between launches)
     @State private var firmwareQuery = ""
     @State private var firmwareFeatures: Set<FirmwareListing.Feature> = []
+    /// Get firmware's search box and feature chips (kept here: a firmware's page and back leaves them as they were)
+    @State private var catalogQuery = ""
+    @State private var catalogFeatures: Set<FirmwareListing.Feature> = []
+    /// how far each of the two lists is scrolled: back, and the sheet opened again, return there (the owner, 2026-12-14)
+    @State private var firmwarePlace = SheetPlace()
+    @State private var catalogPlace = SheetPlace()
+    /// the list last shown (Firmware or Get firmware): the status row's firmware name opens it again
+    @State private var firmwareHome = AppSheetPage.firmware
+    @State private var playingBack = AppSheetPage.firmware   // where the playing firmware's page goes back to
     /// the Firmware page shows only imported firmware (the owner, 2026-12-03: straight to the ones you added)
     @AppStorage("firmware.hideBuiltIn") private var hideBuiltIn = false
     @AppStorage("rfm1.perfWarnings") private var perfWarnings = true   // the CPU banner over the faceplate
@@ -282,7 +292,8 @@ struct MainScreen: View {
                             .zIndex(1)
                     } else if c.firmwareID == CoreCartTransport.firmwareID {
                         RightEdgeSwipe {                          // (RemoteFM1's editor: its cartridge page)
-                            cartBack = .firmware
+                            playingBack = .firmware
+                            cartBack = .playing
                             page = .cart
                             withAnimation(.easeInOut(duration: 0.28)) { ui.sheetOpen = true }
                         }
@@ -410,6 +421,7 @@ struct MainScreen: View {
         }
         .onChange(of: page) { _, p in
             if p != .firmware { editingFirmware = false; confirmDelete = nil }
+            if let p, p == .firmware || p == .getFirmware { firmwareHome = p }
             prompter.installPageOpen = p == .install
         }
     }
@@ -534,11 +546,14 @@ struct MainScreen: View {
     @ViewBuilder private var sheet: some View {
         switch page {
         case .firmware: firmwarePage
+        case .playing: playingPage
         case .safetyCopies: safetyCopiesPage
         case .states: statesPage
         case .transfer: transferPage
         case .getFirmware:
-            GetFirmwarePage(store: catalog, builtIn: builtIn, installed: player.cores, scrollTo: options.sheetScroll, back: { page = .firmware }) { id in
+            GetFirmwarePage(store: catalog, builtIn: builtIn, installed: player.cores, query: $catalogQuery,
+                            features: $catalogFeatures, place: catalogPlace, scrollTo: options.sheetScroll,
+                            back: { page = .firmware }) { id in
                 catalogItem = id
                 page = .catalogItem
             }
@@ -547,7 +562,7 @@ struct MainScreen: View {
                               delete: delete) { key in
                 player.select(key)
                 if player.mode != .core { player.setMode(.core) }
-                page = .firmware
+                openPlaying(from: .getFirmware)
             }
         case .midi: midiPage
         case .midiInput: midiInputPage
@@ -565,7 +580,7 @@ struct MainScreen: View {
         case .settings: settingsPage
         case .install: InstallFirmwarePage(installer: .shared(for: controller)) { page = .settings }
         case .cart:
-            SendCartPage(sender: .shared(for: controller), backTitle: cartBack == .firmware ? "Firmware" : "Settings") {
+            SendCartPage(sender: .shared(for: controller), backTitle: cartBack == .playing ? playingTitle : "Settings") {
                 page = cartBack
             }
             .onDisappear { CartSender.coreTransport?.close() }
@@ -590,11 +605,19 @@ struct MainScreen: View {
     }
     #endif
 
-    /// the status row's firmware name: the sheet opens on the Firmware panel
+    /// the status row's firmware name: the sheet opens on the firmware list it last showed, where it was
     private func openFirmwarePanel() {
-        page = .firmware
+        page = firmwareHome
         withAnimation(.easeInOut(duration: 0.28)) { ui.sheetOpen = true }
     }
+
+    /// the playing firmware's own page, back to `from` (Firmware or Get firmware: the list it was picked in)
+    private func openPlaying(from: AppSheetPage) {
+        playingBack = from
+        page = .playing
+    }
+
+    private var playingTitle: String { player.current?.name ?? "Firmware" }
 
     /// States (Save state…: its field open) or Safety copies, back to `from`
     private func openData(_ p: AppSheetPage, from: AppSheetPage?, saving: Bool = false) {
@@ -603,12 +626,15 @@ struct MainScreen: View {
         page = p
     }
 
-    private var dataBackTitle: String { dataBack == nil ? "Controls" : "Firmware" }
+    private var dataBackTitle: String { dataBack == nil ? "Controls" : dataBack == .playing ? playingTitle : "Firmware" }
 
     /// the running firmware's data: Save state…, States, Safety copies, Back up everything, Start fresh…
     @ViewBuilder private func dataRows(from: AppSheetPage?) -> some View {
         let none = player.current == nil
         SheetList {
+            if from == nil {                            // (Controls: the list first, the testers' way in here)
+                SheetRow("Firmware", value: player.current.map { "\($0.name) \($0.version)" } ?? "–", badge: updates) { page = .firmware }
+            }
             SheetRow("Save state…", chevron: false) { openData(.states, from: from, saving: true) }.disabled(none)
             SheetRow("States", value: "\(player.states.count)") { openData(.states, from: from) }.disabled(none)
             SheetRow("Safety copies", value: "\(player.safetyCopies.count)") { openData(.safetyCopies, from: from) }
@@ -636,9 +662,7 @@ struct MainScreen: View {
             SheetHeader("Controls", done: close)
             ScrollView {
                 VStack(spacing: 0) {
-                    SheetSectionTitle(player.current.map { "\($0.name) \($0.version)" } ?? "Firmware", top: 18)
-                        .accessibilityLabel("This firmware")
-                    dataRows(from: nil)
+                    dataRows(from: nil).padding(.top, 12)
                     // (was "Sound source": testers read it as where the sound comes out. This picks where the
                     // firmware runs; where the sound comes out is Audio output, right under it)
                     SheetSectionTitle("Firmware runs on")
@@ -675,7 +699,6 @@ struct MainScreen: View {
                     SheetSectionTitle("Background")
                     SkinSettings(skins: skins)
                     SheetList {
-                        SheetRow("Firmware", value: player.current?.name ?? "–", badge: updates) { page = .firmware }
                         SheetRow("MIDI & audio") { page = .midi }
                         SheetRow("Settings", divider: false) { page = .settings }
                     }
@@ -905,37 +928,19 @@ struct MainScreen: View {
         let dice = RouletteHeaderButton(on: showRoulette) {
             withAnimation(.easeOut(duration: 0.22)) { showRoulette.toggle() }
         }
-        return SheetPage(player.current?.name ?? "Firmware", scrollTo: options.sheetScroll, accessory: AnyView(dice),
+        return SheetPage("Firmware", scrollTo: options.sheetScroll, place: firmwarePlace, accessory: AnyView(dice),
                          back: { page = nil }) {
             if showRoulette {
                 roulette.padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if let c = player.current {
-                FirmwareInfoCard(info: FirmwareInfo.lookup(c, details: catalog.details), running: player.running) { u, done in
-                    openURL(u) { done($0) }
-                }
-                .padding(.top, 12)
-                SheetNote("\(c.version)\(c.imported ? " · imported" : " · built in")\(player.running ? " · running" : "")")
-                if c.isVirtual { fantasyNote(c) }
-                if c.audioIn > 0 { audioInputSection(c) }
-            }
-            SheetSectionTitle("This firmware", top: 12)
             SheetList {
-                if let c = player.current, ManagerList.editor(for: c.firmwareID, details: catalog.details) != nil {
-                    SheetRow("Open its editor", value: "presets, backups") { readerOpen = false; showManager = true }
-                } else if player.current?.firmwareID == CoreCartTransport.firmwareID {
-                    SheetRow("Open its editor", value: "DX7 cartridges") { cartBack = .firmware; page = .cart }
+                SheetRow("Playing", value: player.current.map { "\($0.name) \($0.version)" } ?? "–", divider: false) {
+                    openPlaying(from: .firmware)
                 }
-                if let c = player.current, ManagerList.hasReader(c.firmwareID, details: catalog.details) {
-                    SheetRow("Screen reader", value: "reads the screen out") { readerOpen = true; showManager = true }
-                }
-                SheetRow("About this firmware") { showAbout = true }
-                    .disabled(player.current == nil)
-                SheetRow("Restart the firmware", divider: false, chevron: false) { player.powerCycle() }
+                .disabled(player.current == nil)
             }
-            dataRows(from: .firmware).padding(.top, 12)
-                .id("reset")
+            .padding(.top, 12)
             SheetSectionTitle("Sort")
                 .overlay(alignment: .bottomTrailing) {
                     Button {
@@ -973,7 +978,7 @@ struct MainScreen: View {
             }.count, updates: updates) { page = .getFirmware }
             if !hideBuiltIn && !(searching && builtIn.isEmpty) {
                 SheetSectionTitle("Built in", top: 14)
-                FirmwareTileGrid(cores: builtIn, selected: player.selected, details: catalog.details) { player.select($0) }
+                FirmwareTileGrid(cores: builtIn, selected: player.selected, details: catalog.details) { pick(firmware: $0) }
                     .id("builtin")
             }
             if !hideBuiltIn && showGetMore {
@@ -1000,7 +1005,7 @@ struct MainScreen: View {
                     }
                 }
             if !editingFirmware, !imported.isEmpty {
-                FirmwareTileGrid(cores: imported, selected: player.selected, details: catalog.details, select: { player.select($0) },
+                FirmwareTileGrid(cores: imported, selected: player.selected, details: catalog.details, select: { pick(firmware: $0) },
                                  delete: { c in deleteAction(c).map { d in { withAnimation { d() } } } })
                     .padding(.bottom, 10)
             }
@@ -1015,7 +1020,7 @@ struct MainScreen: View {
                                           delete: { withAnimation { delete(f) } })
                     } else {
                         SheetRow("\(c.name)", value: c.version, chevron: false, check: c.id == player.selected) {
-                            player.select(c.id)
+                            pick(firmware: c.id)
                         }
                     }
                 }
@@ -1063,6 +1068,45 @@ struct MainScreen: View {
                       : "Edit deletes imported firmware. Files › On My \(UIDevice.current.model) › RemoteFM1 › Firmware holds them.")
             ForEach(broken) { f in SheetNote("\(f.file): \(f.error ?? "")", color: .orange) }
             if !library.message.isEmpty { SheetNote(library.message) }
+            if !player.message.isEmpty { SheetNote(player.message, color: .orange) }
+        }
+    }
+
+    /// a firmware picked in the list: it plays, and its page opens (back: the list, where it was)
+    private func pick(firmware id: String) {
+        player.select(id)
+        openPlaying(from: .firmware)
+    }
+
+    /// the playing firmware: what it is, its editor, its data
+    private var playingPage: some View {
+        SheetPage(playingTitle, backTitle: playingBack == .getFirmware ? "Get firmware" : "Firmware",
+                  scrollTo: options.sheetScroll, back: { page = playingBack }) {
+            if let c = player.current {
+                FirmwareInfoCard(info: FirmwareInfo.lookup(c, details: catalog.details), running: player.running) { u, done in
+                    openURL(u) { done($0) }
+                }
+                .padding(.top, 12)
+                SheetNote("\(c.version)\(c.imported ? " · imported" : " · built in")\(player.running ? " · running" : "")")
+                if c.isVirtual { fantasyNote(c) }
+                if c.audioIn > 0 { audioInputSection(c) }
+            }
+            SheetSectionTitle("This firmware", top: 12)
+            SheetList {
+                if let c = player.current, ManagerList.editor(for: c.firmwareID, details: catalog.details) != nil {
+                    SheetRow("Open its editor", value: "presets, backups") { readerOpen = false; showManager = true }
+                } else if player.current?.firmwareID == CoreCartTransport.firmwareID {
+                    SheetRow("Open its editor", value: "DX7 cartridges") { cartBack = .playing; page = .cart }
+                }
+                if let c = player.current, ManagerList.hasReader(c.firmwareID, details: catalog.details) {
+                    SheetRow("Screen reader", value: "reads the screen out") { readerOpen = true; showManager = true }
+                }
+                SheetRow("About this firmware") { showAbout = true }
+                    .disabled(player.current == nil)
+                SheetRow("Restart the firmware", divider: false, chevron: false) { player.powerCycle() }
+            }
+            dataRows(from: .playing).padding(.top, 12)
+                .id("reset")
             if player.current?.imported == true, player.running {
                 Live { SheetNote(player.status.coreWakes == 0 ? "Runs in the WebAssembly interpreter (no sound yet)."
                           : String(format: "Runs in the WebAssembly interpreter: %u%% of the audio time on the core thread, "

@@ -15,13 +15,15 @@ struct GetFirmwarePage: View {
     let store: FirmwareStore
     let builtIn: [CoreInfo]
     var installed: [CoreInfo] = []                      // every core here (an entry's features: its file's)
+    // (the caller's: a firmware's page and back, or the sheet closed and opened, leaves the list as it was)
+    @Binding var query: String                          // the search box (name, id, author, category)
+    @Binding var features: Set<FirmwareListing.Feature>   // the feature chips
+    let place: SheetPlace                               // how far it is scrolled
     var scrollTo: String?                               // ("footer": the page shown from its footer, screenshots)
     let back: () -> Void
     let open: (String) -> Void
 
     @AppStorage("getfirmware.filter") private var filter = Filter.all
-    @State private var query = ""                       // the search box (name, id, author, category)
-    @State private var features: Set<FirmwareListing.Feature> = []   // the feature chips
 
     private func featuresOf(_ e: AvailableFirmware) -> [FirmwareListing.Feature] {
         FirmwareListing.features(e, installed: installed.first { $0.firmwareID == e.id }, details: store.details)
@@ -74,7 +76,7 @@ struct GetFirmwarePage: View {
         let typed = query.trimmingCharacters(in: .whitespaces)
         let searching = !typed.isEmpty || !features.isEmpty
         let updates = store.updates(builtIn: builtIn)
-        SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, back: back) {
+        SheetPage("Get firmware", backTitle: "Firmware", scrollTo: scrollTo, place: place, back: back) {
             // (every update in one go, one after another: each the same install as its own Update button)
             if !updates.isEmpty || updatingAll {
                 SheetButton(updatingAll ? "Updating \(updateDone + 1) of \(updateTotal)… (tap to stop)"
@@ -103,11 +105,15 @@ struct GetFirmwarePage: View {
                 SheetNote(store.checking ? "Getting the list…" : store.problem.isEmpty ? "No firmware to download yet." : store.problem,
                           color: store.problem.isEmpty || store.checking ? Palette.sheetMuted : .orange)
             } else {
+                // (lazy: some 300 rows built at once held the page up for a second each time it came back. Rows all of
+                // one height, so the page finds its place again before the rows above it exist)
                 SheetList {
+                    LazyVStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
                         CatalogRow(item: e, features: featuresOf(e), state: store.state(e), progress: store.progress?.id == e.id ? store.progress : nil,
                                    busy: store.progress != nil, divider: i < list.count - 1,
                                    open: { open(e.id) }, install: { Task { await store.install(e) } }, cancel: store.cancel)
+                    }
                     }
                 }
             }
@@ -334,7 +340,7 @@ struct CatalogRow: View {
             CatalogAction(state: state, progress: progress, busy: busy, install: install, cancel: cancel)
         }
         .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
-        .frame(minHeight: 76)
+        .frame(height: 78)
         .overlay(alignment: .bottom) { if divider { Palette.sheetLine.frame(height: 1) } }
     }
 }

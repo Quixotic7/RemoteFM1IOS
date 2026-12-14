@@ -558,15 +558,18 @@ public struct SheetPage<Content: View>: View {
     let backTitle: String
     let back: () -> Void
     let scrollTo: String?
+    let place: SheetPlace?
     let accessory: AnyView?
     let content: Content
 
-    /// scrollTo: an id in the content shown at the top at first (screenshots). accessory: beside the title (a button)
-    public init(_ title: String, backTitle: String = "Controls", scrollTo: String? = nil, accessory: AnyView? = nil,
+    /// scrollTo: an id in the content shown at the top at first (screenshots). place: where the page was scrolled to
+    /// when it was last shown: it opens there again. accessory: beside the title (a button)
+    public init(_ title: String, backTitle: String = "Controls", scrollTo: String? = nil, place: SheetPlace? = nil, accessory: AnyView? = nil,
                 back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.title = title
         self.backTitle = backTitle
         self.scrollTo = scrollTo
+        self.place = place
         self.accessory = accessory
         self.back = back
         self.content = content()
@@ -602,6 +605,7 @@ public struct SheetPage<Content: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }
                         .padding(.bottom, 12 + keyboardCover)
+                        .background(alignment: .top) { if let place, scrollTo == nil { SheetPlaceKeeper(place: place).frame(height: 0) } }
                         .environment(\.sheetScroll) { id in
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
                         }
@@ -612,6 +616,70 @@ public struct SheetPage<Content: View>: View {
                     guard let scrollTo else { return }
                     DispatchQueue.main.async { proxy.scrollTo(scrollTo, anchor: .top) }
                 }
+            }
+        }
+    }
+}
+
+/// how far a sheet page is scrolled, kept by its owner while the page is away
+public final class SheetPlace {
+    public var y: CGFloat = 0
+    public init() {}
+}
+
+/// in a sheet page's scrolling content: puts the scroll view back where `place` says, then keeps `place` up to date
+/// (iOS 17: SwiftUI's own scroll offset is iOS 18's)
+private struct SheetPlaceKeeper: UIViewRepresentable {
+    let place: SheetPlace
+
+    func makeUIView(context: Context) -> Keeper { Keeper(place) }
+    func updateUIView(_ v: Keeper, context: Context) {}
+
+    final class Keeper: UIView {
+        private let place: SheetPlace
+        private let target: CGFloat
+        private var watches: [NSKeyValueObservation] = []
+        /// the page is coming up: it is held at `target` (SwiftUI sets the offset back to 0 as a lazy list lays out)
+        private var holding = true
+
+        init(_ p: SheetPlace) {
+            place = p
+            target = p.y
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            watches = []                                // (going away: the last offset stands)
+            guard window != nil else { return }
+            var v = superview
+            while let u = v, !(u is UIScrollView) { v = u.superview }
+            guard let scroll = v as? UIScrollView else { return }
+            // (the content gets its height after this view arrives, and a lazy list in steps: each one tried)
+            watches = [scroll.observe(\.contentSize) { [weak self] s, _ in self?.hold(s) },
+                       scroll.observe(\.contentOffset) { [weak self] s, _ in self?.moved(s) }]
+            hold(scroll)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak scroll] in
+                guard let self, let scroll, self.window != nil else { return }
+                self.hold(scroll)
+                self.holding = false
+            }
+        }
+
+        private func hold(_ s: UIScrollView) {
+            guard holding, target > 0, s.bounds.height > 0 else { return }
+            let y = min(target, max(0, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height))
+            if abs(s.contentOffset.y - y) > 0.5 { s.contentOffset.y = y }
+        }
+
+        private func moved(_ s: UIScrollView) {
+            if s.isTracking { holding = false }         // (a finger on it: where it is now counts)
+            if !holding {
+                place.y = max(0, s.contentOffset.y)
+            } else if target > 0 {
+                DispatchQueue.main.async { [weak self, weak s] in if let s { self?.hold(s) } }
             }
         }
     }
