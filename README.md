@@ -8,7 +8,7 @@ panel. See [PLAN.md](PLAN.md) for the design and the milestones.
 
 Status: M1, and M2, M3 and M4 on the simulator. The app finds the FM-1 over CoreMIDI (Bluetooth MIDI or USB,
 SysEx only) and runs a session. In Pattern mode it sends M1's test pattern. In Core mode it runs a real firmware
-(ChoralRoot 0.46, Felucca 1.8.4, FIZZ 0.13.0, Saadet 1.1.0 or Boardwalk 0.9.3) with the FM-1 as its panel and the sound on the iOS device; the
+(ChoralRoot 0.46, Felucca 1.8.5, FIZZ 0.13.0, Saadet 1.1.0 or Boardwalk 0.9.3) with the FM-1 as its panel and the sound on the iOS device; the
 firmware's flash is kept in `Library/Application Support/cores/<id>.bin`. Flash writes are checked and keep the previous file (`.prev`, used when the main one is damaged); safety copies (before an update, a delete, a reset or a restore, plus rolling and daily ones) are in the App Group's `FlashHistory/<id>/` (one `<uuid>.bin` + `<uuid>.json` per copy; the app and the AU share one history per firmware; Firmware › Safety copies, Start fresh…). Named states (Firmware › States: Save as, Load, Rename, Delete; the AU's sheet: Firmware › States & safety copies) are in the App Group's `States/<id>/` (`<uuid>.flash` LZFSE + `<uuid>.json`), shared by the app and every AU instance (PLAN.md section 18). A state is shared as a `.rfm1state` file (docs/RFM1STATE-FORMAT.md; a state's … › Share…; opening one imports it), the library is mirrored in Files › RemoteFM1 › States (a file put there is imported), and Settings › Your data has Back up everything (Documents/Backups) and Restore from backup. M2 adds the AUv3 instrument as a skeleton (renders silence)
 and probes for PLAN.md section 5. M4: the AUv3 instrument plays a core (host MIDI in, the core's MIDI out, the flash
 in `fullState`), and its instances and the app share one FM-1 through the lease of PLAN.md section 4 ("Use this
@@ -75,8 +75,8 @@ screen, the test pattern and the AU test).
     `FirmwareInstaller`, its page; tested by `FirmwareInstallTests` on FM1Kit's SimulatedFM1).
 - `vendor/RemoteFM1`: RemoteFM1 (host library MPL-2.0) at 0.3.1 (tag v0.3.1, e6fa19d) as a git submodule, for
   libremotefm1 and fm1remote's patterns. Read-only.
-- `vendor/FM1VST`: FM1VST at 4370519 (its `main`) as a git submodule
-  (`plugin/RemoteMidi.c` and `cores/ChoralRootFM1` 0.46, `cores/Felucca` 1.8.4 with its `firmware/engines`,
+- `vendor/FM1VST`: FM1VST at 9959b50 (branch `felucca-1.8.5`: its `main` at 4370519 with Felucca 1.8.5) as a git submodule
+  (`plugin/RemoteMidi.c` and `cores/ChoralRootFM1` 0.46, `cores/Felucca` 1.8.5 with its `firmware/engines`,
   `cores/melodee` 1.6.1). Read-only.
 - `vendor/FIZZ`: FIZZ v0.13.0 (MPL-2.0) as a git submodule (its own submodule, fm1-base, is not needed).
   Read-only.
