@@ -101,6 +101,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         if(NOT EXISTS ${_conf})
             set(_conf ${_g}/conformance.txt)
         endif()
+        if(EXISTS ${RFM_OWN}/${_id}/conformance.txt)       # (this repo's script for the core comes first)
+            set(_conf ${RFM_OWN}/${_id}/conformance.txt)
+        endif()
         string(REGEX REPLACE "_store$" "" _cid ${_id})     # (a store variant has its core's id)
         add_test(NAME core_conformance_${_id}
                  COMMAND core_conformance $<TARGET_FILE:FM1Core_${_id}> ${_cid} ${_fam} ${_lic} ${_conf}
