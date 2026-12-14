@@ -135,7 +135,6 @@ struct MainScreen: View {
     @State private var page: AppSheetPage?
     @State private var catalogItem: String?             // the firmware a Get firmware page shows
     @State private var modeSource: String?              // the mapping the Knob mode page shows
-    @State private var midiScroll: String?              // where the MIDI & audio page opens (back from Knob mode)
     @AppStorage("firmware.sort") private var firmwareSort = FirmwareListing.Sort.name
     /// the Firmware page's search box (by name; not kept between launches)
     @State private var firmwareQuery = ""
@@ -144,8 +143,11 @@ struct MainScreen: View {
     @State private var catalogQuery = ""
     @State private var catalogFeatures: Set<FirmwareListing.Feature> = []
     /// how far each of the two lists is scrolled: back, and the sheet opened again, return there (the owner, 2026-12-14)
-    @State private var firmwarePlace = SheetPlace()
-    @State private var catalogPlace = SheetPlace()
+    @State private var places = SheetPlaces()
+    /// the page pulling the sheet down opens: where it was when closed, in it or a page under it (nil: Controls' own).
+    /// Only what was reached by pulling it down counts: the firmware name's lists have their own (firmwareHome)
+    @State private var controlsPage: AppSheetPage?
+    @State private var pulledDown = false
     /// the list last shown (Firmware or Get firmware): the status row's firmware name opens it again
     @State private var firmwareHome = AppSheetPage.firmware
     @State private var playingBack = AppSheetPage.firmware   // where the playing firmware's page goes back to
@@ -302,6 +304,9 @@ struct MainScreen: View {
                 }
             }
             PullDownSheet(open: $ui.sheetOpen) { sheet }
+                .onChange(of: catalog.batch != nil) { _, on in   // (Install all: some 300 downloads, minutes)
+                    UIApplication.shared.isIdleTimerDisabled = on
+                }
             if ui.editorOpen {
                 ThemeEditor(store: store, feed: feed) { withAnimation { ui.editorOpen = false } }
                     .transition(.move(edge: .bottom))
@@ -417,7 +422,15 @@ struct MainScreen: View {
         .onChange(of: ui.deck) { _, _ in saveView() }
         .onChange(of: ui.knobSet) { _, _ in saveView() }
         .onChange(of: ui.sheetOpen) { _, open in
-            if open { midi.learn.stop() } else { page = nil }
+            if open {
+                midi.learn.stop()
+                pulledDown = page == nil                // (every other way in picks its page first)
+                if pulledDown { page = controlsPage }
+            } else {
+                if pulledDown { controlsPage = page == .transfer ? nil : page }
+                saveOpen = false
+                page = nil
+            }
         }
         .onChange(of: page) { _, p in
             if p != .firmware { editingFirmware = false; confirmDelete = nil }
@@ -552,7 +565,8 @@ struct MainScreen: View {
         case .transfer: transferPage
         case .getFirmware:
             GetFirmwarePage(store: catalog, builtIn: builtIn, installed: player.cores, query: $catalogQuery,
-                            features: $catalogFeatures, place: catalogPlace, scrollTo: options.sheetScroll,
+                            features: $catalogFeatures, place: place(.getFirmware), oldVersions: library.replaced(cores: player.cores).count,
+                            cleanUp: cleanUp, scrollTo: options.sheetScroll,
                             back: { page = .firmware }) { id in
                 catalogItem = id
                 page = .catalogItem
@@ -574,7 +588,7 @@ struct MainScreen: View {
                                                 set: { player.midiSettings.keyChannel = $0 }))
             }
         case .midiMode:
-            SheetPage("Knob mode", backTitle: "MIDI & audio", back: { midiScroll = "knobs"; page = .midi }) {
+            SheetPage("Knob mode", backTitle: "MIDI & audio", back: { page = .midi }) {
                 MidiModeList(src: modeSource ?? MidiMapStore.shared.mappings.first { $0.mode != nil }?.src ?? "")
             }
         case .settings: settingsPage
@@ -611,10 +625,18 @@ struct MainScreen: View {
         withAnimation(.easeInOut(duration: 0.28)) { ui.sheetOpen = true }
     }
 
+    private func place(_ p: AppSheetPage?) -> SheetPlace { places[p?.rawValue ?? "controls"] }
+
+    /// a page opened from the one above it: from its top (back to it, or the sheet opened again: where it was)
+    private func enter(_ p: AppSheetPage) {
+        place(p).y = 0
+        page = p
+    }
+
     /// the playing firmware's own page, back to `from` (Firmware or Get firmware: the list it was picked in)
     private func openPlaying(from: AppSheetPage) {
         playingBack = from
-        page = .playing
+        enter(.playing)
     }
 
     private var playingTitle: String { player.current?.name ?? "Firmware" }
@@ -623,7 +645,7 @@ struct MainScreen: View {
     private func openData(_ p: AppSheetPage, from: AppSheetPage?, saving: Bool = false) {
         dataBack = from
         saveOpen = saving
-        page = p
+        enter(p)
     }
 
     private var dataBackTitle: String { dataBack == nil ? "Controls" : dataBack == .playing ? playingTitle : "Firmware" }
@@ -699,13 +721,14 @@ struct MainScreen: View {
                     SheetSectionTitle("Background")
                     SkinSettings(skins: skins)
                     SheetList {
-                        SheetRow("MIDI & audio") { page = .midi }
-                        SheetRow("Settings", divider: false) { page = .settings }
+                        SheetRow("MIDI & audio") { enter(.midi) }
+                        SheetRow("Settings", divider: false) { enter(.settings) }
                     }
                     .padding(.top, 20)
                     if !player.message.isEmpty { SheetNote(player.message, color: .orange) }
                 }
                 .padding(.bottom, 8)
+                .keepsPlace(place(nil))
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -899,9 +922,11 @@ struct MainScreen: View {
 
     /// an imported file deleted (the folder, the App Group's mirror); the selection moves first when it was this one
     /// Remove old versions: every imported file a newer version replaces (the lists hide them), not the one playing
-    private func removeOldVersions() {
-        for f in library.oldVersions(cores: player.cores, keep: player.selected) { player.willDelete(f.key) }
-        library.removeOldVersions(cores: player.cores, keep: player.selected)
+    /// the older versions removed, the one playing too: their memory goes to the newest, which plays instead
+    private func cleanUp() {
+        let old = library.replaced(cores: player.cores)
+        player.moveToNewest(old.map { ($0.old.key, $0.newest.id) })
+        library.removeOldVersions(cores: player.cores, keep: "")
         player.catalogChanged()
         askRemoveOld = false
     }
@@ -928,7 +953,7 @@ struct MainScreen: View {
         let dice = RouletteHeaderButton(on: showRoulette) {
             withAnimation(.easeOut(duration: 0.22)) { showRoulette.toggle() }
         }
-        return SheetPage("Firmware", scrollTo: options.sheetScroll, place: firmwarePlace, accessory: AnyView(dice),
+        return SheetPage("Firmware", scrollTo: options.sheetScroll, place: place(.firmware), accessory: AnyView(dice),
                          back: { page = nil }) {
             if showRoulette {
                 roulette.padding(.top, 8)
@@ -1045,19 +1070,19 @@ struct MainScreen: View {
                 getMore.padding(.top, 14).id("getmore")
             }
             // (each update keeps the version before it, so a firmware's way back: these pile up)
-            let old = library.oldVersions(cores: player.cores, keep: player.selected)
+            let old = library.replaced(cores: player.cores)
             if !editingFirmware, !old.isEmpty {
                 if askRemoveOld {
-                    SheetConfirm("Remove \(old.count) older version\(old.count == 1 ? "" : "s")?",
+                    SheetConfirm("Remove \(old.count) old version\(old.count == 1 ? "" : "s")? States and sounds are kept.",
                                  action: "Remove", cancel: { withAnimation { askRemoveOld = false } },
-                                 confirm: { withAnimation { removeOldVersions() } })
+                                 confirm: { withAnimation { cleanUp() } })
                         .padding(.top, 10)
                 } else {
-                    SheetButton("Remove old versions (\(old.count))") { withAnimation { askRemoveOld = true } }
+                    SheetButton("Clean up old versions (\(old.count))") { withAnimation { askRemoveOld = true } }
                         .padding(.top, 10)
                 }
-                SheetNote("Each update keeps the version before it. This removes those, not the one playing; Get "
-                          + "firmware has them again if you need one.")
+                SheetNote("Each update keeps the version before it. This removes those. Your states and sounds stay with "
+                          + "the newest version, and a safety copy is kept. Get firmware has old versions again if you need one.")
             }
             SheetNote(files.isEmpty
                       ? "Put .rfm1 firmware files in Files › On My \(UIDevice.current.model) › RemoteFM1 › Firmware, or add one here."
@@ -1081,7 +1106,7 @@ struct MainScreen: View {
     /// the playing firmware: what it is, its editor, its data
     private var playingPage: some View {
         SheetPage(playingTitle, backTitle: playingBack == .getFirmware ? "Get firmware" : "Firmware",
-                  scrollTo: options.sheetScroll, back: { page = playingBack }) {
+                  scrollTo: options.sheetScroll, place: place(.playing), back: { page = playingBack }) {
             if let c = player.current {
                 FirmwareInfoCard(info: FirmwareInfo.lookup(c, details: catalog.details), running: player.running) { u, done in
                     openURL(u) { done($0) }
@@ -1175,7 +1200,7 @@ struct MainScreen: View {
     }
 
     private var safetyCopiesPage: some View {
-        SheetPage("Safety copies", backTitle: dataBackTitle, back: { askRestore = nil; page = dataBack }) {
+        SheetPage("Safety copies", backTitle: dataBackTitle, place: place(.safetyCopies), back: { askRestore = nil; page = dataBack }) {
             SheetSectionTitle(player.current.map { "\($0.name) \($0.version)" } ?? "Firmware", top: 12)
             SafetyCopiesList(copies: player.safetyCopies, asking: $askRestore) { s in
                 Task { await player.restore(s) }
@@ -1190,7 +1215,7 @@ struct MainScreen: View {
     /// the selected firmware's named states (PLAN.md section 18 step 2): the App Group's library, the AU's too
     private var statesPage: some View {
         let c = player.current
-        return SheetPage("States", backTitle: dataBackTitle, back: { page = dataBack }) {
+        return SheetPage("States", backTitle: dataBackTitle, place: place(.states), back: { page = dataBack }) {
             if !stateNotice.isEmpty {
                 SheetNote(stateNotice, color: .orange).padding(.top, 12)
                 HStack(spacing: 8) {
@@ -1343,7 +1368,7 @@ struct MainScreen: View {
                                      chevron: false) {
                                 Task { transferNote = await loadAnywhere(s) }
                             }
-                            .disabled(catalog.progress != nil)
+                            .disabled(catalog.busy)
                         }
                     }
                     SheetNote("Load makes the firmware here play what it played on the other device. The memory here "
@@ -1395,7 +1420,7 @@ struct MainScreen: View {
 
     private var midiPage: some View {
         let m = Binding(get: { player.midiSettings }, set: { player.midiSettings = $0 })
-        return SheetPage("MIDI & audio", scrollTo: midiScroll ?? options.sheetScroll, back: { midiScroll = nil; page = nil }) {
+        return SheetPage("MIDI & audio", scrollTo: options.sheetScroll, place: place(.midi), back: { page = nil }) {
             SheetSectionTitle("Audio", top: 12)
             SheetList {
                 SheetToggle("Sound", on: Binding(get: { player.audioOn }, set: { player.setAudio($0) }))
@@ -1433,9 +1458,8 @@ struct MainScreen: View {
             }
             SheetSectionTitle("MIDI")
             SheetList {
-                SheetRow("MIDI input", value: MidiInputList.value(midi.input)) { midiScroll = nil; page = .midiInput }
+                SheetRow("MIDI input", value: MidiInputList.value(midi.input)) { page = .midiInput }
                 KeyChannelRows(channel: player.midiSettings.keyChannel) {
-                    midiScroll = nil
                     page = .keyChannel
                 }
                 SheetStepper("Transpose", value: m.transpose, in: -2...2) { t in
@@ -1507,7 +1531,7 @@ struct MainScreen: View {
     }
 
     private var settingsPage: some View {
-        SheetPage("Settings", scrollTo: options.sheetScroll, back: { page = nil }) {
+        SheetPage("Settings", scrollTo: options.sheetScroll, place: place(.settings), back: { page = nil }) {
             Color.clear.frame(height: 0).onAppear { settingsOpened = Date() }
             backgroundSection
             SheetSectionTitle("Keys")

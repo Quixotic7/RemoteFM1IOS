@@ -605,7 +605,7 @@ public struct SheetPage<Content: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) { content }
                         .padding(.bottom, 12 + keyboardCover)
-                        .background(alignment: .top) { if let place, scrollTo == nil { SheetPlaceKeeper(place: place).frame(height: 0) } }
+                        .keepsPlace(scrollTo == nil ? place : nil)
                         .environment(\.sheetScroll) { id in
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
                         }
@@ -625,6 +625,25 @@ public struct SheetPage<Content: View>: View {
 public final class SheetPlace {
     public var y: CGFloat = 0
     public init() {}
+}
+
+/// the places of several pages, by name (each made when first asked for)
+public final class SheetPlaces {
+    private var all: [String: SheetPlace] = [:]
+    public init() {}
+    public subscript(_ page: String) -> SheetPlace {
+        if let p = all[page] { return p }
+        let p = SheetPlace()
+        all[page] = p
+        return p
+    }
+}
+
+extension View {
+    /// on a ScrollView's content: it opens where `place` says and keeps it up to date (nil: nothing)
+    public func keepsPlace(_ place: SheetPlace?) -> some View {
+        background(alignment: .top) { if let place { SheetPlaceKeeper(place: place).frame(height: 0) } }
+    }
 }
 
 /// in a sheet page's scrolling content: puts the scroll view back where `place` says, then keeps `place` up to date
@@ -758,12 +777,15 @@ public struct SheetButton: View {
 public struct SheetConfirm: View {
     let question: String
     let action: String
+    let removes: Bool
     let cancel: () -> Void
     let confirm: () -> Void
 
-    public init(_ question: String, action: String, cancel: @escaping () -> Void, confirm: @escaping () -> Void) {
+    /// removes: the action takes something away (a red button)
+    public init(_ question: String, action: String, removes: Bool = true, cancel: @escaping () -> Void, confirm: @escaping () -> Void) {
         self.question = question
         self.action = action
+        self.removes = removes
         self.cancel = cancel
         self.confirm = confirm
     }
@@ -776,12 +798,16 @@ public struct SheetConfirm: View {
                 .lineLimit(2).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             SheetButton("Cancel", action: cancel)
-            Button(action: confirm) {
-                Text(action).font(RFMFonts.ui(14, 700)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 44)
-                    .background(Capsule().fill(Self.red))
+            if removes {
+                Button(action: confirm) {
+                    Text(action).font(RFMFonts.ui(14, 700)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 44)
+                        .background(Capsule().fill(Self.red))
+                }
+                .buttonStyle(.plain)
+            } else {
+                SheetButton(action, accent: true, action: confirm)
             }
-            .buttonStyle(.plain)
         }
     }
 }

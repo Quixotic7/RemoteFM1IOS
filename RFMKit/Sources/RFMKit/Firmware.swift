@@ -35,13 +35,14 @@ public struct ImportedFirmware: Codable, Sendable, Equatable, Identifiable {
     public var added: Date
     public var file: String                     // its name in Documents/Firmware ("" unknown)
     public var error: String?                   // why it can't be played (then it is not mirrored)
+    var flags: FirmwareCatalog.ManifestFlags?   // its manifest's (nil: an index from before them; read from the file)
 
     public var id: String { key }
     /// the catalog key (CoreInfo.id)
     public var key: String { FirmwareCatalog.keyPrefix + sha256 }
 
     enum CodingKeys: String, CodingKey {
-        case sha256, coreID = "id", name, version, license, fileSize = "file_size", added, file, error
+        case sha256, coreID = "id", name, version, license, fileSize = "file_size", added, file, error, flags
     }
 
     public init(sha256: String, coreID: String, name: String, version: String, license: String, fileSize: Int,
@@ -176,7 +177,7 @@ public final class FirmwareCatalog: @unchecked Sendable {
         return ManifestFlags(json: String(cString: buf))
     }
 
-    struct ManifestFlags: Equatable {
+    struct ManifestFlags: Codable, Sendable, Equatable {
         var virtual = false
         var folders: [String: String] = [:]
         var audioIn = 0
@@ -209,7 +210,7 @@ public final class FirmwareCatalog: @unchecked Sendable {
             c.path = p
             c.fileSize = f.fileSize
             c.fileName = f.file
-            let m = Self.manifestFlags(p)
+            let m = f.flags ?? Self.manifestFlags(p)
             (c.isVirtual, c.folders, c.audioIn, c.wideScreen) = (m.virtual, m.folders, m.audioIn, m.wide)
             return c
         }
@@ -259,6 +260,20 @@ public final class FirmwareLibrary {
     @ObservationIgnored private let catalog: FirmwareCatalog
     @ObservationIgnored private let log = RFMShared.log("firmware")
 
+    /// the files checked before (checked.json beside the index): a file of the same size and date isn't read again.
+    /// With every firmware installed (some 300, 220 MB) each sync read and loaded them all: at launch, on coming
+    /// back to the app and after each install. Another build of the app checks them anew (its loader may differ)
+    private struct Checked: Codable {
+        struct File: Codable, Equatable { var size: Int, modified: Double, entry: ImportedFirmware }
+        var build = ""
+        var files: [String: File] = [:]
+    }
+    @ObservationIgnored private var checked: Checked?
+    /// how many files the last sync read and loaded (tests)
+    @ObservationIgnored private(set) var lastChecks = 0
+    private static let checkedName = "checked.json"
+    private static let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + "/1"
+
     /// folder: nil = Documents/Firmware; mirror: nil = the App Group's Firmware (else Application Support/Firmware)
     public init(folder: URL? = nil, mirror: URL? = nil, catalog: FirmwareCatalog = .shared) {
         let fm = FileManager.default
@@ -286,21 +301,37 @@ public final class FirmwareLibrary {
         let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
             .filter { $0.lowercased().hasSuffix(".rfm1") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         var list: [ImportedFirmware] = [], seen = Set<String>()
+        let checkedURL = mirror.appendingPathComponent(Self.checkedName)
+        let known = checked ?? (try? Data(contentsOf: checkedURL)).flatMap { try? JSONDecoder().decode(Checked.self, from: $0) }
+            ?? Checked()
+        var now = Checked(build: Self.build)
+        lastChecks = 0
         for n in names {
             let path = folder.appendingPathComponent(n).path
+            let attrs = try? fm.attributesOfItem(atPath: path)
+            let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            if known.build == Self.build, modified > 0, let k = known.files[n], k.modified == modified,
+               k.size == (attrs?[.size] as? NSNumber)?.intValue {
+                now.files[n] = k
+                if seen.insert(k.entry.sha256).inserted { list.append(k.entry) }
+                continue
+            }
+            lastChecks += 1
             var info = rfmw_info_t()
             var err = [CChar](repeating: 0, count: 512)
-            let size = ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.intValue ?? 0
+            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
             if rfmw_check(path, &info, &err, 512) != 0 {
                 let sha = RemoteController.string(info.sha256)
-                guard seen.insert(sha).inserted else { continue }     // (the same file twice: listed once)
-                let added = old.first { $0.sha256 == sha }?.added
-                    ?? ((try? fm.attributesOfItem(atPath: path))?[.creationDate] as? Date) ?? Date()
-                list.append(ImportedFirmware(sha256: sha, coreID: RemoteController.string(info.id),
+                let added = old.first { $0.sha256 == sha }?.added ?? (attrs?[.creationDate] as? Date) ?? Date()
+                var entry = ImportedFirmware(sha256: sha, coreID: RemoteController.string(info.id),
                                              name: RemoteController.string(info.name),
                                              version: RemoteController.string(info.version),
                                              license: RemoteController.string(info.license), fileSize: size,
-                                             added: added, file: n))
+                                             added: added, file: n)
+                entry.flags = FirmwareCatalog.manifestFlags(path)
+                now.files[n] = .init(size: size, modified: modified, entry: entry)
+                guard seen.insert(sha).inserted else { continue }     // (the same file twice: listed once)
+                list.append(entry)
             } else {
                 var sha = [CChar](repeating: 0, count: 65)
                 _ = rfmw_sha256(path, &sha)
@@ -331,6 +362,10 @@ public final class FirmwareLibrary {
         if valid != old, let data = try? FirmwareIndex(firmware: valid).encode() {
             try? data.write(to: mirror.appendingPathComponent(FirmwareCatalog.indexName), options: .atomic)
         }
+        if now.files != known.files || now.build != known.build, let data = try? JSONEncoder().encode(now) {
+            try? data.write(to: checkedURL, options: .atomic)
+        }
+        checked = now
         catalog.invalidate()
         if list != files { files = list }
         lastSync = Date()
@@ -380,6 +415,17 @@ public final class FirmwareLibrary {
         let added = Dictionary(files.map { ($0.sha256, $0.added) }, uniquingKeysWith: max)
         let old = FirmwareListing.superseded(cores, added: added).subtracting([keep])
         return files.filter { $0.error == nil && old.contains($0.key) }
+    }
+
+    /// (clean up) oldVersions with the one playing too, each with the core that replaces it
+    public func replaced(cores: [CoreInfo]) -> [(old: ImportedFirmware, newest: CoreInfo)] {
+        let added = Dictionary(files.map { ($0.sha256, $0.added) }, uniquingKeysWith: max)
+        let hide = FirmwareListing.superseded(cores, added: added)
+        let newest = Dictionary(cores.filter { !hide.contains($0.id) }.map { ($0.firmwareID, $0) }, uniquingKeysWith: { a, _ in a })
+        return files.compactMap { f in
+            guard f.error == nil, hide.contains(f.key), let n = newest[f.coreID] else { return nil }
+            return (f, n)
+        }
     }
 
     /// oldVersions removed; how many

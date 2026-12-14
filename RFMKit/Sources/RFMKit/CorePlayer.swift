@@ -1066,12 +1066,14 @@ public final class CorePlayer {
         lastSave = Date()
     }
 
-    /// (a boot of an imported firmware with no memory of its own) a built-in core of the same firmware that this build
-    /// no longer has (Melodee, 2026-10-31: the .rfm1 replaced it) left its memory as <id>.bin: it becomes this one's
+    /// (a boot of an imported firmware with no memory of its own) a built-in core of the same firmware, older than
+    /// this one (an update from Get firmware: its prompt says the sounds carry over) or no longer in this build
+    /// (Melodee, 2026-10-31: the .rfm1 replaced it), left its memory as <id>.bin: it becomes this one's
     /// (copied; the file kept, and a safety copy taken), so nothing played on the built-in one is lost
     func adoptBuiltInFlash(_ info: CoreInfo, to url: URL) {
         guard info.imported, !FileManager.default.fileExists(atPath: url.path),
-              !cores.contains(where: { !$0.imported && $0.firmwareID == info.firmwareID }) else { return }
+              !cores.contains(where: { !$0.imported && $0.firmwareID == info.firmwareID
+                                       && !FirmwareVersion.less($0.version, info.version) }) else { return }
         let old = flashDir.appendingPathComponent("\(info.firmwareID).bin")
         guard let d = io.sync(execute: { FlashFile.read(old, expectedSize: 0).data }), !d.isEmpty else { return }
         let fromVersion = FlashFile.meta(old)?.version ?? ""
@@ -1080,6 +1082,37 @@ public final class CorePlayer {
             try io.sync { try FlashFile.write(d, to: url, firmwareID: info.firmwareID, version: fromVersion) }
             log.info("flash: \(info.name, privacy: .public) takes the built-in one's memory (\(old.lastPathComponent, privacy: .public))")
         } catch { log.error("flash: adopting \(old.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+    }
+
+    /// (clean up) old versions about to be removed, each with the one that replaces it: a safety copy of their memory,
+    /// the memory brought over where the newest keeps its own (a built-in core's; imported versions share one), and
+    /// the newest playing if an old one was. The named states are the firmware's, not a version's: they stay
+    public func moveToNewest(_ pairs: [(old: String, newest: String)]) {
+        let playing = pairs.first { $0.old == selected }
+        if playing != nil, bootedID == selected { saveStopped(); rfme_unload(e); bootedID = nil }   // (its last changes written)
+        for (old, newest) in pairs {
+            if let c = cores.first(where: { $0.id == old }) { safetyCopy(of: old, .beforeDelete("\(c.name) \(c.version)")) }
+            carryMemory(from: old, to: newest)
+        }
+        if let playing { select(playing.newest) }
+    }
+
+    /// old's memory made newest's, when that is another file and wasn't played since (then newest's own one stays)
+    func carryMemory(from old: String, to newest: String) {
+        let from = flashURL(old), to = flashURL(newest)
+        guard from != to, newest != bootedID else { return }
+        func date(_ u: URL) -> Date? {
+            FlashFile.meta(u)?.date ?? (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
+        }
+        guard let d = io.sync(execute: { FlashFile.read(from, expectedSize: 0).data }), !d.isEmpty else { return }
+        if FileManager.default.fileExists(atPath: to.path) {
+            guard let a = date(from), let b = date(to), a > b else { return }
+        }
+        let was = FlashFile.meta(from)?.version ?? cores.first { $0.id == old }?.version ?? ""
+        let n = cores.first { $0.id == newest }
+        safetyCopy(of: newest, .beforeUpdate(from: was, to: n?.version ?? ""))
+        do { try io.sync { try FlashFile.write(d, to: to, firmwareID: n?.firmwareID ?? newest, version: was) } }
+        catch { log.error("flash: carrying \(from.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)") }
     }
 
     /// (a boot) the flash file was written by another version of this firmware: a copy first, the sidecar then
