@@ -1,4 +1,4 @@
-# Saadet 0.1.1 (and its store variant): tests/core_conformance.cpp's script for this core (see its header for the
+# Saadet 1.1.0 (and its store variant): tests/core_conformance.cpp's script for this core (see its header for the
 # directives). The sound: a key plays the default sound from power-on (no prelude).
 # the flash round trip: ALGORITHM turned a detent (the part's engine, saved in the synth state; PRESETS would not do
 # in the store variant, whose default PROPHET has only its init program); flash_sync saves

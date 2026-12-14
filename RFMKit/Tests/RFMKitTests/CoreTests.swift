@@ -204,12 +204,12 @@ final class CoreTests: XCTestCase {
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("saadet", &i), 1)
         XCTAssertEqual(RemoteController.string(i.name), "Saadet")
-        XCTAssertEqual(RemoteController.string(i.version), "0.1.1")
+        XCTAssertEqual(RemoteController.string(i.version), "1.1.0")
         XCTAssertEqual(RemoteController.string(i.family), "fm1base")
         let url = RemoteController.string(i.source_url)
         XCTAssertTrue(url.hasPrefix("https://github.com/keremimo/saadet@") && url.count == 35 + 40, url)
         let credits = CorePlayer.credits("saadet")
-        for s in ["Kerem Kilic", "Leo Kuroshita", "Charles Vestal", "MSFA", "DaisySP", "uPD933", "Archivo",
+        for s in ["Kerem Kilic", "Leo Kuroshita", "Charles Vestal", "johnskiller", "MSFA", "DaisySP", "uPD933", "Archivo",
                   "Roland", "Sequential", "Casio", "no licence is granted", "Mozilla Public License Version 2.0",
                   "Apache License", "SIL OPEN FONT LICENSE"] {
             XCTAssertTrue(credits.contains(s), "saadet credits lack \(s)")
@@ -242,11 +242,20 @@ final class CoreTests: XCTestCase {
             XCTAssertNil(store.range(of: m), "the store variant has \(what)")
         }
 
+        // PPG's wave ROMs and programs (Saadet 1.0's PPG engine): in neither build. Its generators found no images, so
+        // their headers are empty, and the engine's page titles are in neither binary
+        for (h, line) in [("ppg_rom.h", "#define PPG_HAVE_ROM 0"), ("ppg_factory.h", "#define PPG_FACTORY_N 0u")] {
+            XCTAssertTrue(try String(contentsOfFile: gen + h, encoding: .utf8).contains(line), "\(h) has PPG's data")
+        }
+        for (what, bin) in [("full", full), ("store", store)] {
+            XCTAssertNil(bin.range(of: Data("PPG LFO".utf8)), "the \(what) build has the PPG engine")
+        }
+
         XCTAssertEqual(rfms_scan(storeDir), 1, Self.text(rfms_errors))
         defer { rfms_scan(Self.coresDir) }
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("saadet", &i), 1)
-        XCTAssertEqual(RemoteController.string(i.version), "0.1.1-store")
+        XCTAssertEqual(RemoteController.string(i.version), "1.1.0-store")
         XCTAssertEqual(RemoteController.string(i.license), "MPL-2.0")
         let credits = CorePlayer.credits("saadet")
         XCTAssertTrue(credits.contains("Kerem Kilic"))

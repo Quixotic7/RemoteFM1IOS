@@ -2,7 +2,8 @@
 # PLAN.md section 7). One core id per line. Only cores whose licence and authors allow App Store distribution:
 # FIZZ is MPL-2.0 and the owner's; Saadet is MPL-2.0 (Kerem Kilic gave the owner permission to include it), and a
 # store build takes its store variant (build/cores/<plat>/frameworks-store: without the Roland, Sequential and Casio
-# factory banks, which Saadet's own builds carry with no licence granted). Every core is still built; a store build
+# factory banks, which Saadet's own builds carry with no licence granted). No build here has Saadet's PPG
+# engine (SAADET_PPG=0): PPG's ROM data is not in Saadet's source either. Every core is still built; a store build
 # embeds only these. Boardwalk is MPL-2.0 throughout (Charles Vestal) with no vendor data. LOOM-8 is MPL-2.0 (Charles
 # Vestal) up to 0.9.3; 0.14 is GPL-3.0-only as a whole (its acid engine and 909 models), so it left the store build
 # (the owner's call, 2026-11-06) and then every build: its .rfm1, from Get firmware.
