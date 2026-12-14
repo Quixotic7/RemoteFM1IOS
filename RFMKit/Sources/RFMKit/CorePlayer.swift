@@ -1078,15 +1078,12 @@ public final class CorePlayer {
     /// version than this one wrote it (an older one may reset it), nor an erased one
     func takeNewestMemory(_ c: CoreInfo) {
         let own = flashURL(c), other = otherFlashURL(c)
-        func date(_ u: URL) -> Date? {
-            FlashFile.meta(u)?.date ?? (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
-        }
         // (the writes queued before, the other one's last save, are on disk first)
         // (erased: all blank. Not looksErased, 99 %: a small project in 1 MB is that)
         guard let d = io.sync(execute: { FlashFile.read(other, expectedSize: 0).data }),
               d.contains(where: { $0 != 0xFF && $0 != 0 }) else { return }
         if FileManager.default.fileExists(atPath: own.path) {
-            guard let a = date(other), let b = date(own), a > b else { return }
+            guard let a = FlashFile.date(other), let b = FlashFile.date(own), a > b else { return }
         }
         let was = FlashFile.meta(other)?.version ?? ""
         guard was.isEmpty || !FirmwareVersion.less(c.version, was) else { return }
@@ -1123,7 +1120,7 @@ public final class CorePlayer {
 
     /// (a boot) the flash file was written by another version of this firmware: a copy first, the sidecar then
     /// names this version. A file from before the sidecars: a first copy (its version unknown)
-    private func checkVersion(_ bytes: Data, _ url: URL, _ info: CoreInfo) {
+    func checkVersion(_ bytes: Data, _ url: URL, _ info: CoreInfo) {
         let m = FlashFile.meta(url)
         guard m?.version != info.version else { return }
         let reason: FlashHistory.Reason = m.map { .beforeUpdate(from: $0.version, to: info.version) } ?? .firstCopy
@@ -1131,8 +1128,9 @@ public final class CorePlayer {
         // a real version change of a memory that held something: the first save shows whether the new version kept it
         if m != nil, let copy, !FlashFile.looksErased(bytes) { wipeWatch = (info.id, copy, 6) }
         log.info("flash \(url.lastPathComponent, privacy: .public): \(reason.text, privacy: .public): a safety copy")
+        // (its date stays: a start alone doesn't make it the memory written last)
         try? FlashFile.writeMeta(.init(firmwareID: info.firmwareID, version: info.version, size: bytes.count,
-                                       sha256: FlashFile.sha256(bytes), date: Date()), for: url)
+                                       sha256: FlashFile.sha256(bytes), date: FlashFile.date(url) ?? Date()), for: url)
     }
 
     /// a safety copy of a catalog key's saved flash (the running one's latest copy written first); nil: none to copy

@@ -378,6 +378,10 @@ final class FlashHistoryTests: XCTestCase {
         let was = try XCTUnwrap(FlashFile.meta(mine)?.date)
         XCTAssertEqual(FlashFile.changed(sparse, at: mine).timeIntervalSince(was), 0, accuracy: 0.001)
         XCTAssertGreaterThan(abs(FlashFile.changed(bytes(7), at: mine).timeIntervalSince(was)), 30)
+        // started as another version, nothing changed: the date stays too
+        p.checkVersion(sparse, mine, core("2.1", imported: false))
+        XCTAssertEqual(FlashFile.meta(mine)?.version, "2.1")
+        XCTAssertEqual(try XCTUnwrap(FlashFile.meta(mine)?.date).timeIntervalSince(was), 0, accuracy: 0.001)
         // Start fresh on the download: the built-in one's doesn't come back
         try write(5, mine, "2.0", ago: 0)
         FlashFile.remove(theirs)

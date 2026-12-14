@@ -100,6 +100,11 @@ public enum FlashFile {
         (try? Data(contentsOf: metaURL(url))).flatMap { try? decoder.decode(Meta.self, from: $0) }
     }
 
+    /// when the memory at url was last written with something new: the sidecar's date, else the file's
+    static func date(_ url: URL) -> Date? {
+        meta(url)?.date ?? (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
     /// when the memory `data` was made: the file's date while it holds the same bytes, else now. (Leaving a firmware
     /// saves it, changed or not; a look at an older version must not make its memory the one written last)
     static func changed(_ data: Data, at url: URL, now: Date = Date()) -> Date {
