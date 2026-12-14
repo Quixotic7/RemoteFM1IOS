@@ -309,40 +309,77 @@ final class FlashHistoryTests: XCTestCase {
         info.name = "Old Synth"
         info.version = "1.5.1"
         let url = flash.appendingPathComponent("rfm1-oldsynth.bin")
-        p.adoptBuiltInFlash(info, to: url)
+        p.takeNewestMemory(info)
         XCTAssertEqual(FlashFile.read(url, expectedSize: 0).data, old, "the built-in one's memory is the .rfm1's now")
         XCTAssertEqual(FlashFile.meta(url)?.version, "1.4.5", "(so the boot sees a version change and watches it)")
         XCTAssertEqual(p.history.list("oldsynth").first?.sha256, FlashFile.sha256(old), "a safety copy first")
         // its own memory now: never replaced again
         try FlashFile.write(Data([1, 2, 3, 4]), to: url, firmwareID: "oldsynth", version: "1.5.1")
-        p.adoptBuiltInFlash(info, to: url)
+        p.takeNewestMemory(info)
         XCTAssertEqual(FlashFile.read(url, expectedSize: 0).data, Data([1, 2, 3, 4]))
     }
 
-    /// Clean up: an old version's memory goes to the one that replaces it when that keeps its own, unless that one was
-    /// played since; a safety copy of what was there
+    /// a built-in core and its download keep two memory files: the one that starts goes on from the one written last,
+    /// with safety copies; never from a newer version's, nor an erased one; Start fresh drops both
     @MainActor
-    func testOldVersionsMemoryIsCarried() throws {
-        let flash = FileManager.default.temporaryDirectory.appendingPathComponent("rfm-carry-\(UUID().uuidString.prefix(8))")
+    func testTheMemoryWrittenLastIsTaken() throws {
+        let flash = FileManager.default.temporaryDirectory.appendingPathComponent("rfm-newest-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: flash, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: flash) }
-        let suite = "rfm-carry-\(UUID().uuidString)"
+        let suite = "rfm-newest-\(UUID().uuidString)"
         let d = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { d.removePersistentDomain(forName: suite) }
         let p = CorePlayer(link: nil, slotsDir: "/nonexistent", flashDir: flash, midiDefaults: d)
         defer { p.stop() }
-        let from = p.flashURL("old"), to = p.flashURL("new")
-        let mine = Data([1, 2, 3, 4]), other = Data([5, 6, 7, 8])
-        try FlashFile.write(mine, to: from, firmwareID: "synth", version: "1.0")
-        p.carryMemory(from: "old", to: "new")
-        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, mine)
-        XCTAssertEqual(FlashFile.meta(to)?.version, "1.0", "(the boot sees a version change)")
-        try FlashFile.write(other, to: to, firmwareID: "synth", version: "2.0", now: Date().addingTimeInterval(60))
-        p.carryMemory(from: "old", to: "new")
-        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, other, "played since: its own stays")
-        try FlashFile.write(mine, to: from, firmwareID: "synth", version: "1.0", now: Date().addingTimeInterval(120))
-        p.carryMemory(from: "old", to: "new")
-        XCTAssertEqual(FlashFile.read(to, expectedSize: 0).data, mine)
-        XCTAssertTrue(p.history.list("new").contains { $0.sha256 == FlashFile.sha256(other) }, "what it replaced is a safety copy")
+        func core(_ version: String, imported: Bool) -> CoreInfo {
+            var c = CoreInfo(id: imported ? "rfm1:\(version)" : "synth")
+            c.kind = imported ? "wasm" : "native"
+            c.coreID = "synth"
+            c.name = "Synth"
+            c.version = version
+            return c
+        }
+        let mine = flash.appendingPathComponent("synth.bin"), theirs = flash.appendingPathComponent("rfm1-synth.bin")
+        func bytes(_ n: UInt8) -> Data { Data((0..<4096).map { UInt8(truncatingIfNeeded: $0) &* 7 &+ n }) }
+        func write(_ n: UInt8, _ u: URL, _ version: String, ago: TimeInterval) throws {
+            try FlashFile.write(bytes(n), to: u, firmwareID: "synth", version: version, now: Date().addingTimeInterval(-ago))
+        }
+        func read(_ u: URL) -> Data? { FlashFile.read(u, expectedSize: 0).data }
+
+        // an app update brings 2.0 built in; the 2.0 download was played last
+        try write(1, mine, "1.0", ago: 500)
+        try write(2, theirs, "2.0", ago: 400)
+        p.takeNewestMemory(core("2.0", imported: false))
+        XCTAssertEqual(read(mine), bytes(2))
+        let kept = Set(p.history.list("synth").map(\.sha256))
+        XCTAssertTrue(kept.isSuperset(of: [FlashFile.sha256(bytes(1)), FlashFile.sha256(bytes(2))]), "a safety copy of both")
+        // the built-in one played on; a later download goes on from it, not from the old download's file
+        try write(3, mine, "2.0", ago: -10)
+        p.takeNewestMemory(core("3.0", imported: true))
+        XCTAssertEqual(read(theirs), bytes(3))
+        // its own is the latest: it stays
+        try write(4, theirs, "3.0", ago: -20)
+        p.takeNewestMemory(core("3.0", imported: true))
+        XCTAssertEqual(read(theirs), bytes(4))
+        // an older version doesn't take a newer one's
+        p.takeNewestMemory(core("2.0", imported: false))
+        XCTAssertEqual(read(mine), bytes(3))
+        // nor is an erased one taken
+        try FlashFile.write(Data(repeating: 0xFF, count: 4096), to: mine, firmwareID: "synth", version: "2.0", now: Date().addingTimeInterval(60))
+        p.takeNewestMemory(core("3.0", imported: true))
+        XCTAssertEqual(read(theirs), bytes(4))
+        // a small project in a big memory is not an erased one
+        var sparse = Data(repeating: 0xFF, count: 1 << 20)
+        sparse.replaceSubrange(0..<512, with: bytes(6).prefix(512))
+        try FlashFile.write(sparse, to: mine, firmwareID: "synth", version: "2.0", now: Date().addingTimeInterval(90))
+        p.takeNewestMemory(core("3.0", imported: true))
+        XCTAssertEqual(read(theirs), sparse)
+        // Start fresh on the download: the built-in one's doesn't come back
+        try write(5, mine, "2.0", ago: 0)
+        FlashFile.remove(theirs)
+        p.dropOtherMemory(core("3.0", imported: true))
+        p.takeNewestMemory(core("3.0", imported: true))
+        XCTAssertNil(read(theirs))
+        XCTAssertTrue(p.history.list("synth").contains { $0.sha256 == FlashFile.sha256(bytes(5)) })
     }
 }

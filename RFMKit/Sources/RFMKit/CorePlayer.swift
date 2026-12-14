@@ -602,7 +602,7 @@ public final class CorePlayer {
             return false
         }
         let url = flashURL(selected)
-        if let info { adoptBuiltInFlash(info, to: url) }
+        if let info { takeNewestMemory(info) }
         let r = io.sync { FlashFile.read(url, expectedSize: Int(rfme_flash_size(e))) }
         let bytes = r.data
         if !r.note.isEmpty { log.error("flash \(url.lastPathComponent, privacy: .public): \(r.note, privacy: .public)") }
@@ -1066,53 +1066,59 @@ public final class CorePlayer {
         lastSave = Date()
     }
 
-    /// (a boot of an imported firmware with no memory of its own) a built-in core of the same firmware, older than
-    /// this one (an update from Get firmware: its prompt says the sounds carry over) or no longer in this build
-    /// (Melodee, 2026-10-31: the .rfm1 replaced it), left its memory as <id>.bin: it becomes this one's
-    /// (copied; the file kept, and a safety copy taken), so nothing played on the built-in one is lost
-    func adoptBuiltInFlash(_ info: CoreInfo, to url: URL) {
-        guard info.imported, !FileManager.default.fileExists(atPath: url.path),
-              !cores.contains(where: { !$0.imported && $0.firmwareID == info.firmwareID
-                                       && !FirmwareVersion.less($0.version, info.version) }) else { return }
-        let old = flashDir.appendingPathComponent("\(info.firmwareID).bin")
-        guard let d = io.sync(execute: { FlashFile.read(old, expectedSize: 0).data }), !d.isEmpty else { return }
-        let fromVersion = FlashFile.meta(old)?.version ?? ""
-        history.record(d, firmwareID: info.firmwareID, version: fromVersion, reason: .beforeUpdate(from: fromVersion.isEmpty ? "built in" : "built in \(fromVersion)", to: info.version))
-        do {
-            try io.sync { try FlashFile.write(d, to: url, firmwareID: info.firmwareID, version: fromVersion) }
-            log.info("flash: \(info.name, privacy: .public) takes the built-in one's memory (\(old.lastPathComponent, privacy: .public))")
-        } catch { log.error("flash: adopting \(old.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+    /// the firmware's other memory file: a built-in core keeps its memory as <id>.bin, every imported version of the
+    /// same firmware as rfm1-<id>.bin
+    private func otherFlashURL(_ c: CoreInfo) -> URL {
+        flashDir.appendingPathComponent(c.imported ? "\(c.firmwareID).bin" : "rfm1-\(c.firmwareID).bin")
     }
 
-    /// (clean up) old versions about to be removed, each with the one that replaces it: a safety copy of their memory,
-    /// the memory brought over where the newest keeps its own (a built-in core's; imported versions share one), and
-    /// the newest playing if an old one was. The named states are the firmware's, not a version's: they stay
-    public func moveToNewest(_ pairs: [(old: String, newest: String)]) {
-        let playing = pairs.first { $0.old == selected }
-        if playing != nil, bootedID == selected { saveStopped(); rfme_unload(e); bootedID = nil }   // (its last changes written)
-        for (old, newest) in pairs {
-            if let c = cores.first(where: { $0.id == old }) { safetyCopy(of: old, .beforeDelete("\(c.name) \(c.version)")) }
-            carryMemory(from: old, to: newest)
-        }
-        if let playing { select(playing.newest) }
-    }
-
-    /// old's memory made newest's, when that is another file and wasn't played since (then newest's own one stays)
-    func carryMemory(from old: String, to newest: String) {
-        let from = flashURL(old), to = flashURL(newest)
-        guard from != to, newest != bootedID else { return }
+    /// (a boot) the memory written last becomes this one's: an update from Get firmware goes on from the built-in
+    /// core it replaces, and the built-in core of a newer app from the download played until then (the lists show
+    /// only one of them, so what was played seemed gone). Copied, with a safety copy of both. Not when a newer
+    /// version than this one wrote it (an older one may reset it), nor an erased one
+    func takeNewestMemory(_ c: CoreInfo) {
+        let own = flashURL(c), other = otherFlashURL(c)
         func date(_ u: URL) -> Date? {
             FlashFile.meta(u)?.date ?? (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
         }
-        guard let d = io.sync(execute: { FlashFile.read(from, expectedSize: 0).data }), !d.isEmpty else { return }
-        if FileManager.default.fileExists(atPath: to.path) {
-            guard let a = date(from), let b = date(to), a > b else { return }
+        // (the writes queued before, the other one's last save, are on disk first)
+        // (erased: all blank. Not looksErased, 99 %: a small project in 1 MB is that)
+        guard let d = io.sync(execute: { FlashFile.read(other, expectedSize: 0).data }),
+              d.contains(where: { $0 != 0xFF && $0 != 0 }) else { return }
+        if FileManager.default.fileExists(atPath: own.path) {
+            guard let a = date(other), let b = date(own), a > b else { return }
         }
-        let was = FlashFile.meta(from)?.version ?? cores.first { $0.id == old }?.version ?? ""
-        let n = cores.first { $0.id == newest }
-        safetyCopy(of: newest, .beforeUpdate(from: was, to: n?.version ?? ""))
-        do { try io.sync { try FlashFile.write(d, to: to, firmwareID: n?.firmwareID ?? newest, version: was) } }
-        catch { log.error("flash: carrying \(from.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+        let was = FlashFile.meta(other)?.version ?? ""
+        guard was.isEmpty || !FirmwareVersion.less(c.version, was) else { return }
+        let reason = FlashHistory.Reason.beforeUpdate(from: was.isEmpty ? (c.imported ? "built in" : "imported") : was, to: c.version)
+        if let mine = io.sync(execute: { FlashFile.read(own, expectedSize: 0).data }) {
+            history.record(mine, firmwareID: c.firmwareID, version: FlashFile.meta(own)?.version ?? "", reason: reason)
+        }
+        history.record(d, firmwareID: c.firmwareID, version: was, reason: reason)
+        do {
+            try io.sync { try FlashFile.write(d, to: own, firmwareID: c.firmwareID, version: was) }
+            log.info("flash: \(c.name, privacy: .public) \(c.version, privacy: .public) goes on from \(other.lastPathComponent, privacy: .public)")
+        } catch { log.error("flash: taking \(other.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+    }
+
+    /// (Start fresh) the firmware's other memory file gone too, a safety copy kept: the clean start would take it
+    func dropOtherMemory(_ c: CoreInfo) {
+        let other = otherFlashURL(c)
+        guard let d = io.sync(execute: { FlashFile.read(other, expectedSize: 0).data }) else { return }
+        history.record(d, firmwareID: c.firmwareID, version: FlashFile.meta(other)?.version ?? "", reason: .beforeReset)
+        io.sync { FlashFile.remove(other) }
+    }
+
+    /// (clean up) old versions about to be removed, each with the one that replaces it: a safety copy of their memory,
+    /// and the newest playing if an old one was (it takes their memory when it starts: takeNewestMemory). The named
+    /// states are the firmware's, not a version's: they stay
+    public func moveToNewest(_ pairs: [(old: String, newest: String)]) {
+        let playing = pairs.first { $0.old == selected }
+        if playing != nil, bootedID == selected { saveStopped(); rfme_unload(e); bootedID = nil }   // (its last changes written)
+        for (old, _) in pairs {
+            if let c = cores.first(where: { $0.id == old }) { safetyCopy(of: old, .beforeDelete("\(c.name) \(c.version)")) }
+        }
+        if let playing { select(playing.newest) }
     }
 
     /// (a boot) the flash file was written by another version of this firmware: a copy first, the sidecar then
@@ -1165,6 +1171,7 @@ public final class CorePlayer {
         if wasBooted { saveStopped(); rfme_unload(e); bootedID = nil }
         let url = flashURL(key)
         io.sync { FlashFile.remove(url) }
+        if let c = current { dropOtherMemory(c) }
         if wasBooted || mode == .core { _ = bootSelected() }
         message = "\(current?.name ?? key) started with a clean memory; a copy of the old one is in Safety copies."
         saves += 1
@@ -1379,10 +1386,12 @@ public final class CorePlayer {
     }
 
     public func flashURL(_ key: String) -> URL {
-        if let c = cores.first(where: { $0.id == key }), c.imported {
-            return flashDir.appendingPathComponent("rfm1-\(c.firmwareID).bin")
-        }
+        if let c = cores.first(where: { $0.id == key }) { return flashURL(c) }
         return flashDir.appendingPathComponent("\(key).bin")
+    }
+
+    private func flashURL(_ c: CoreInfo) -> URL {
+        flashDir.appendingPathComponent(c.imported ? "rfm1-\(c.firmwareID).bin" : "\(c.id).bin")
     }
 
     private func startPolling() {
