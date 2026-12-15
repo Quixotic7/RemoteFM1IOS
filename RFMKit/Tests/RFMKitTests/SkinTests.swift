@@ -53,6 +53,24 @@ final class SkinTests: XCTestCase {
         return url
     }
 
+    /// a built-in core shows the skin of its .rfm1 (FIZZ, ChoralRoot); others have none
+    @MainActor func testBuiltInCoresHaveTheirFilesSkin() throws {
+        for core in ["fizz", "choralroot"] {
+            let s = try XCTUnwrap(SkinFile.builtIn(core), core)
+            XCTAssertNotNil(s.portrait, core)
+            XCTAssertNotNil(s.landscape, core)
+            XCTAssertNotNil(s.theme, core)
+        }
+        XCTAssertNil(SkinFile.builtIn("felucca"))
+        let suite = "rfm-skin-builtin-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let store = SkinStore(defaults: d, dir: FileManager.default.temporaryDirectory.appendingPathComponent(suite))
+        XCTAssertEqual(store.skin(for: "fizz")?.id, "builtin:fizz")
+        store.firmwareSkins = false
+        XCTAssertNil(store.skin(for: "fizz"), "Firmware skins off: none")
+    }
+
     func testNoSkin() {
         XCTAssertNil(SkinFile.read(path: cart.path, id: "x"))
         XCTAssertTrue(SkinFile.sections(try! Data(contentsOf: cart)).isEmpty)

@@ -80,8 +80,20 @@ public enum SkinFile {
         return read(d, id: id)
     }
 
-    public static func read(_ d: Data, id: String) -> Skin? {
-        let s = sections(d)
+    public static func read(_ d: Data, id: String) -> Skin? { read(sections: sections(d), id: id) }
+
+    /// a built-in core's skin: its .rfm1's sections, kept as files under Resources/Skins/<core id>/ (see
+    /// scripts/builtin_skins.py); nil when the app carries none for it
+    public static func builtIn(_ core: String) -> Skin? {
+        guard let dir = Bundle.module.url(forResource: core, withExtension: nil, subdirectory: "Skins") else { return nil }
+        var s: [String: Data] = [:]
+        for n in [section, background, backgroundLandscape] {
+            if let d = try? Data(contentsOf: dir.appendingPathComponent(n)) { s[n] = d }
+        }
+        return read(sections: s, id: "builtin:\(core)")
+    }
+
+    static func read(sections s: [String: Data], id: String) -> Skin? {
         guard let j = s[section], let o = try? JSONSerialization.jsonObject(with: j) as? [String: Any],
               (o["skin"] as? Int) == 1 else { return nil }
         let p = s[background].flatMap { decode($0) }, l = s[backgroundLandscape].flatMap { decode($0) }
@@ -188,10 +200,16 @@ public final class SkinStore {
         if f != firmwareSkins { firmwareSkins = f }
     }
 
-    /// a firmware's own skin (read once per file); key: the catalog key ("rfm1:<sha256>"), built-in cores have none
+    /// a firmware's own skin (read once per file); key: the catalog key ("rfm1:<sha256>"), or a built-in core's id
+    /// (the skin of its .rfm1 the app carries, so the same firmware looks the same built in or downloaded)
     public func firmwareSkin(_ key: String?) -> Skin? {
-        guard let key, FirmwareCatalog.isKey(key) else { return nil }
+        guard let key else { return nil }
         if let s = cache[key] { return s }
+        guard FirmwareCatalog.isKey(key) else {
+            let s = SkinFile.builtIn(key)
+            cache[key] = s
+            return s
+        }
         let sha = String(key.dropFirst(FirmwareCatalog.keyPrefix.count))
         let s = fileFor(sha).flatMap { SkinFile.read(path: $0, id: key) }
         cache[key] = s
