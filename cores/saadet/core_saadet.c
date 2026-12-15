@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Saadet core: Saadet (https://github.com/keremimo/saadet, the vendor/saadet submodule at v0.1.1; MPL-2.0 in its
- * fm1-base build, LICENSING.md) on fm1-base (vendor/fm1-base at Saadet's pin, tools/build_base.py: 6c0b47e4bfc5),
+/* The Saadet core: Saadet (https://github.com/keremimo/saadet, the vendor/saadet submodule at v1.1.0; MPL-2.0 in its
+ * fm1-base build, LICENSING.md) on fm1-base (vendor/fm1-base at Saadet's pin, tools/build_base.py: 3c4a57eea659),
  * built with FM1VST's fm1-base glue (core-glue/fm1base, core-glue/plat/plat_glue.h), as core_amb.c is.
  *
  * The sources are those of Saadet's host simulator (./build.sh --host: fm1-base's tools/build.py build_host):
@@ -40,7 +40,7 @@
 #include "exit.h"
 #include "env.h"                          /* getenv -> NULL: no environment in a core (common/env.h) */
 
-#define APP_VERSION SAADET_APP_VERSION    /* the firmware's own version (core.cmake: "0.1.1") */
+#define APP_VERSION SAADET_APP_VERSION    /* the firmware's own version (core.cmake: "1.1.0") */
 #include "fm1base_hal.h"
 
 /* ---------------------------------------------------------------- the firmware --- */
@@ -51,6 +51,10 @@
 #include "fm1b_config.h"
 #include "sys_text.c"                     /* (unity.c: the platform's own screens' faces; panel.c uses them) */
 #include "storage.c"
+/* felucca-bsp's usb.c and guard, as this fm1-base's plat_fm1.c reads them (core_amb.c): the USB link never lost, the
+ * guard's code window meaningless here */
+static volatile uint8_t midi_usb_lost;
+static void fm1_guard_pc_extend(uint32_t end) { (void)end; }
 #define ANN_NAME APP_NAME " " APP_VERSION
 #include "ann_words.h"
 #include "announce.c"

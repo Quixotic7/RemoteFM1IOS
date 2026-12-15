@@ -77,14 +77,14 @@ final class AUCoreTests: XCTestCase {
         let s = au.status()
         print("AU + choralroot: host note peak \(peak), MIDI in \(s.midiIn), notes \(s.midiNotes), render avg \(s.core.renderAvgUs) us")
         XCTAssertGreaterThan(peak, 0.002, "a host note is silent")
-        XCTAssertEqual(s.midiNotes, 1)
-        XCTAssertEqual(s.midiIn, 2)
+        XCTAssertEqual(s.midiNotes, 0, "Keys from MIDI is Off: no key is played")
+        XCTAssertEqual(s.midiIn, 2, "the note goes to the firmware's MIDI in")
         XCTAssertEqual(s.core.keysPressed, 0, "a host note counted as an FM-1 key")
         // a pitch bend and a CC go to the core's MIDI in (not to the keys)
         render(au, ms: 20, midi: [0xE0, 0x00, 0x50])
         render(au, ms: 20, midi: [0xB0, 1, 64])
         XCTAssertEqual(au.status().midiIn, 4)
-        XCTAssertEqual(au.status().midiNotes, 1)
+        XCTAssertEqual(au.status().midiNotes, 0)
     }
 
     /// fullState: the flash (ChoralRoot's tempo saved on the panel) comes back in a new instance

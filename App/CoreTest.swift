@@ -140,12 +140,13 @@ final class CoreTest {
         let session = AVAudioSession.sharedInstance()
         s.ioBufferMs = session.ioBufferDuration * 1000
 
-        // (FIZZ: the fake's keys are steps, silent; PLAY on the fake unit starts its demo pattern)
-        if let label = Self.startButton[info?.firmwareID ?? player.selected] {
+        // (FIZZ: the fake's keys are steps, silent; HOME wakes it and PLAY on the fake unit starts its demo song)
+        for label in Self.startButtons[info?.firmwareID ?? player.selected] ?? [] {
             let id = player.withPanelEngine { rfme_matrix_button($0, label) }
             controller.fakeButton(Int(id), down: true)
             try? await Task.sleep(for: .milliseconds(80))
             controller.fakeButton(Int(id), down: false)
+            try? await Task.sleep(for: .milliseconds(100))
             step("start button", id >= 0, "button \(label) (btn_id \(id)) tapped on the fake unit")
         }
 
@@ -245,8 +246,9 @@ final class CoreTest {
         }
     }
 
-    /// a button tapped before listening, by label (RFME_B_*), for a core whose keys alone don't sound
-    static let startButton: [String: Int32] = ["fizz": Int32(RFME_B_PLAY), "loom": Int32(RFME_B_PLAY)]
+    /// buttons tapped before listening, by label (RFME_B_*), for a core whose keys alone don't sound
+    static let startButtons: [String: [Int32]] = ["fizz": [Int32(RFME_B_HOME), Int32(RFME_B_PLAY)],
+                                                 "loom": [Int32(RFME_B_PLAY)]]
 
     private func step(_ name: String, _ ok: Bool?, _ detail: String) {
         s.steps.append(.init(name: name, ok: ok, detail: detail))

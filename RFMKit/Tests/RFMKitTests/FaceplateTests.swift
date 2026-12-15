@@ -238,7 +238,7 @@ final class OnScreenInputTests: XCTestCase {
                 c.key(k, false)
                 c.run(100)
             }
-            if let b = CoreTests.keyPrelude[id] {           // (FIZZ: REC makes the keys a keyboard)
+            for b in CoreTests.keyPrelude[id] ?? [] {       // (FIZZ: HOME wakes it, REC opens its keyboard page)
                 c.button(b, true)
                 c.run(60)
                 c.button(b, false)
@@ -248,7 +248,7 @@ final class OnScreenInputTests: XCTestCase {
             let feed = PanelFeed(host: host)
             feed.poll()
             XCTAssertTrue(feed.lights.booted, id)
-            let k = CoreTests.keyD4
+            let k = CoreTests.noteKey(id)
             let before = feed.lights.keys[k]
             feed.keyDown(k)
             feed.keyDown(k)                                 // (a second finger on it: still one press)

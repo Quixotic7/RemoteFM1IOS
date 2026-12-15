@@ -63,12 +63,15 @@ final class TestCore {
 final class CoreTests: XCTestCase {
     static let ids = ["choralroot", "felucca", "fizz", "saadet", "boardwalk"]   // (Melodee: an .rfm1 since 2026-10-31)
     static let licences = ["fizz": "MPL-2.0", "saadet": "MPL-2.0", "boardwalk": "MPL-2.0"]    // (the others, LOOM-8 0.14 too: GPL-3.0-only)
-    /// a button tapped before a key sounds (conformance.txt's "sound" prelude): FIZZ's keys are its steps until REC
-    static let keyPrelude: [String: Int32] = ["fizz": Int32(RFME_B_REC)]
+    /// buttons tapped before a key sounds (conformance.txt's "sound" prelude): the first press on FIZZ's power-on screen
+    /// only wakes it (since 0.12), and its keys are its steps until REC opens its keyboard page
+    static let keyPrelude: [String: [Int32]] = ["fizz": [Int32(RFME_B_HOME), Int32(RFME_B_REC)]]
     /// keys tapped before that (conformance.txt's): LOOM-8 opens T1, a drum kit, on its Steps page, so four kicks are
     /// written (G3, C4, G4, D5: steps 2, 5, 9, 13) and PLAY starts them; D4 then toggles a step as it plays
     static let stepPrelude: [String: [Int]] = [:]
     static let keyD4 = 9                // (conformance: the note key D4; key 0 is F3)
+    /// the key held for a core's sound: D4, but FIZZ's white keys are steps on its keyboard page too, so D#4 there
+    static func noteKey(_ id: String) -> Int { id == "fizz" ? 10 : keyD4 }
 
     static var coresDir: String {
         if let d = ProcessInfo.processInfo.environment["RFM_CORES_DIR"], !d.isEmpty { return d }
@@ -127,22 +130,22 @@ final class CoreTests: XCTestCase {
                 c.key(k, false)
                 c.run(100)
             }
-            if let b = Self.keyPrelude[id] {
+            for b in Self.keyPrelude[id] ?? [] {
                 c.button(b, true)
                 c.run(60)
                 c.button(b, false)
                 c.run(100)
             }
-            c.key(Self.keyD4, true)
+            c.key(Self.noteKey(id), true)
             let a1 = c.run(500)
-            c.key(Self.keyD4, false)
+            c.key(Self.noteKey(id), false)
             c.run(300)
             let s1 = c.status
             print(String(format: "core %@: slot %d, idle rms %.5f peak %d; key rms %.5f peak %d; LCD %08x -> %08x -> %08x, "
                          + "writes %u -> %u, stats %u (cpu %u%%, shed %u)", id, s1.slot, a0.rms, a0.peak, a1.rms, a1.peak,
                          blank, h0, c.lcd, s0.lcd_writes, s1.lcd_writes, s1.have_stats, s1.cpu_pct, s1.shed))
             XCTAssertEqual(s1.keys_pressed, 1 + UInt32(Self.stepPrelude[id]?.count ?? 0), id)
-            XCTAssertGreaterThan(a1.peak, 64, "\(id): a held D4 is silent")
+            XCTAssertGreaterThan(a1.peak, 64, "\(id): a held key is silent")
             XCTAssertGreaterThan(a1.rms, 1e-4, id)
             XCTAssertEqual(a1.frames, 22050, accuracy: 128, id)
             XCTAssertEqual(s1.halted, 0, id)
@@ -155,7 +158,7 @@ final class CoreTests: XCTestCase {
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("fizz", &i), 1)
         XCTAssertEqual(RemoteController.string(i.name), "FIZZ")
-        XCTAssertEqual(RemoteController.string(i.version), "0.12.0-beta.13")
+        XCTAssertEqual(RemoteController.string(i.version), "0.13.0")
         let url = RemoteController.string(i.source_url)
         XCTAssertTrue(url.hasPrefix("https://github.com/Quixotic7/FIZZ@") && url.count == 34 + 40, url)
         let credits = CorePlayer.credits("fizz")
@@ -176,6 +179,10 @@ final class CoreTests: XCTestCase {
         XCTAssertGreaterThan(colours.count, 8, "FIZZ's screen is (nearly) one colour")
         let quiet = c.run(500)
         XCTAssertEqual(quiet.peak, 0, "FIZZ sounds before PLAY")
+        c.button(Int32(RFME_B_HOME), true)      // (the first press only wakes it)
+        c.run(60)
+        c.button(Int32(RFME_B_HOME), false)
+        c.run(100)
         c.button(Int32(RFME_B_PLAY), true)
         c.run(60)
         c.button(Int32(RFME_B_PLAY), false)
@@ -197,12 +204,12 @@ final class CoreTests: XCTestCase {
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("saadet", &i), 1)
         XCTAssertEqual(RemoteController.string(i.name), "Saadet")
-        XCTAssertEqual(RemoteController.string(i.version), "0.1.1")
+        XCTAssertEqual(RemoteController.string(i.version), "1.1.0")
         XCTAssertEqual(RemoteController.string(i.family), "fm1base")
         let url = RemoteController.string(i.source_url)
         XCTAssertTrue(url.hasPrefix("https://github.com/keremimo/saadet@") && url.count == 35 + 40, url)
         let credits = CorePlayer.credits("saadet")
-        for s in ["Kerem Kilic", "Leo Kuroshita", "Charles Vestal", "MSFA", "DaisySP", "uPD933", "Archivo",
+        for s in ["Kerem Kilic", "Leo Kuroshita", "Charles Vestal", "johnskiller", "MSFA", "DaisySP", "uPD933", "Archivo",
                   "Roland", "Sequential", "Casio", "no licence is granted", "Mozilla Public License Version 2.0",
                   "Apache License", "SIL OPEN FONT LICENSE"] {
             XCTAssertTrue(credits.contains(s), "saadet credits lack \(s)")
@@ -235,11 +242,20 @@ final class CoreTests: XCTestCase {
             XCTAssertNil(store.range(of: m), "the store variant has \(what)")
         }
 
+        // PPG's wave ROMs and programs (Saadet 1.0's PPG engine): in neither build. Its generators found no images, so
+        // their headers are empty, and the engine's page titles are in neither binary
+        for (h, line) in [("ppg_rom.h", "#define PPG_HAVE_ROM 0"), ("ppg_factory.h", "#define PPG_FACTORY_N 0u")] {
+            XCTAssertTrue(try String(contentsOfFile: gen + h, encoding: .utf8).contains(line), "\(h) has PPG's data")
+        }
+        for (what, bin) in [("full", full), ("store", store)] {
+            XCTAssertNil(bin.range(of: Data("PPG LFO".utf8)), "the \(what) build has the PPG engine")
+        }
+
         XCTAssertEqual(rfms_scan(storeDir), 1, Self.text(rfms_errors))
         defer { rfms_scan(Self.coresDir) }
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("saadet", &i), 1)
-        XCTAssertEqual(RemoteController.string(i.version), "0.1.1-store")
+        XCTAssertEqual(RemoteController.string(i.version), "1.1.0-store")
         XCTAssertEqual(RemoteController.string(i.license), "MPL-2.0")
         let credits = CorePlayer.credits("saadet")
         XCTAssertTrue(credits.contains("Kerem Kilic"))
@@ -330,7 +346,7 @@ final class CoreTests: XCTestCase {
         var i = rfms_info_t()
         XCTAssertEqual(rfms_find("boardwalk", &i), 1)
         XCTAssertEqual(RemoteController.string(i.name), "Boardwalk")
-        XCTAssertEqual(RemoteController.string(i.version), "0.9.2")
+        XCTAssertEqual(RemoteController.string(i.version), "0.9.3")
         let url = RemoteController.string(i.source_url)
         XCTAssertTrue(url.hasPrefix("https://github.com/charlesvestal/fm1-boardwalk@") && url.count == 47 + 40, url)
         let credits = CorePlayer.credits("boardwalk")
